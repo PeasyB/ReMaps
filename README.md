@@ -13,6 +13,18 @@ This extension is not made by Google. It does not collect data, and it does not 
 
 A temporary add-on disappears when Firefox quits. Load it again the next time you start Firefox.
 
+## Install it permanently in Firefox
+
+Firefox Release only keeps extensions that Mozilla has signed. Temporary loading is for testing.
+
+1. Zip the extension files so `manifest.json` is at the top of the archive, not inside a folder.
+2. Sign in at the [Add-on Developer Hub](https://addons.mozilla.org/developers/).
+3. Submit a new add-on and choose **On your own**. That is unlisted self-distribution: Mozilla signs the add-on for you to install yourself, and it is not listed on the public add-ons site.
+4. Upload the zip. After Mozilla signs it, download the `.xpi`.
+5. Open the `.xpi` in Firefox and confirm the install.
+
+The signed add-on stays installed after Firefox restarts.
+
 ## Try it
 
 Open a Google search, for example:
