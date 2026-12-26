@@ -20,6 +20,27 @@ const LABELS = {
   pl: 'Mapy',
   cs: 'Mapy',
   sk: 'Mapy',
+  no: 'Kart',
+  nb: 'Kart',
+  nn: 'Kart',
+  da: 'Kort',
+  is: 'Kort',
+  hu: 'Térképek',
+  ro: 'Hărți',
+  el: 'Χάρτες',
+  bg: 'Карти',
+  hr: 'Karte',
+  et: 'Kaardid',
+  lv: 'Kartes',
+  lt: 'Žemėlapiai',
+  sl: 'Zemljevidi',
+  ca: 'Mapes',
+  eu: 'Mapak',
+  gl: 'Mapas',
+  ga: 'Léarscáileanna',
+  mt: 'Mapep',
+  lb: 'Kaarten',
+  tr: 'Haritalar',
 };
 
 const BEHAVIOR_ATTRIBUTES = new Set([
@@ -48,7 +69,9 @@ function primaryLanguage(tag) {
 
 function mapsLabel() {
   const hl = new URLSearchParams(location.search).get('hl');
-  const fromPage = LABELS[primaryLanguage(hl)];
+  const fromQuery = LABELS[primaryLanguage(hl)];
+  if (fromQuery) return fromQuery;
+  const fromPage = LABELS[primaryLanguage(document.documentElement.lang)];
   if (fromPage) return fromPage;
   const fromBrowser = LABELS[primaryLanguage(navigator.language)];
   if (fromBrowser) return fromBrowser;
