@@ -69,7 +69,9 @@ function primaryLanguage(tag) {
 
 function mapsLabel() {
   const hl = new URLSearchParams(location.search).get('hl');
-  const fromPage = LABELS[primaryLanguage(hl)];
+  const fromQuery = LABELS[primaryLanguage(hl)];
+  if (fromQuery) return fromQuery;
+  const fromPage = LABELS[primaryLanguage(document.documentElement.lang)];
   if (fromPage) return fromPage;
   const fromBrowser = LABELS[primaryLanguage(navigator.language)];
   if (fromBrowser) return fromBrowser;

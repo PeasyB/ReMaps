@@ -12,7 +12,7 @@ This extension is not made by Google. It does not collect data, and it does not 
 
 - Firefox 142 or later. The add-on uses Manifest V3.
 - Google Search on `google.com` and these European domains: `google.de`, `google.fr`, `google.es`, `google.it`, `google.nl`, `google.se`, `google.no`, `google.dk`, `google.fi`, `google.pl`, `google.pt`, `google.be`, `google.at`, `google.ch`, `google.ie`, `google.cz`, `google.sk`, `google.hu`, `google.ro`, `google.gr`, `google.bg`, `google.hr`, `google.com.cy`, `google.ee`, `google.is`, `google.lv`, `google.li`, `google.lt`, `google.lu`, `google.com.mt`, and `google.si`.
-- The tab label follows the search language (`hl`) or the browser language and uses Google’s localized Maps tab name, including Kart for Norwegian (`no`, `nb`, and `nn`). Other languages use Maps.
+- The tab label follows the search language (`hl`), then the Google Search page language, then the browser language, and uses Google’s localized Maps tab name, including Kart for Norwegian (`no`, `nb`, and `nn`). Other languages use Maps.
 
 ## Load it temporarily in Firefox
 
