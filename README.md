@@ -12,7 +12,7 @@ This extension is not made by Google. It does not collect data, and it does not 
 
 ## Install
 
-Install Maps button from [Firefox Add-ons (AMO)](TODO-AMO-URL). The listing works on desktop Firefox and Firefox for Android 142 or later.
+Install Maps button from [Firefox Add-ons (AMO)](TODO-AMO-URL). It installs on desktop Firefox 142 or later and Firefox for Android 142 or later.
 
 `TODO-AMO-URL` is a placeholder. Replace it with the live add-on page after the listing is published on addons.mozilla.org.
 
@@ -20,7 +20,7 @@ Install Maps button from [Firefox Add-ons (AMO)](TODO-AMO-URL). The listing work
 
 - Firefox 142 or later, on desktop and Firefox for Android.
 - Google Search on `google.com` and these 31 European domains: `google.de`, `google.fr`, `google.es`, `google.it`, `google.nl`, `google.se`, `google.no`, `google.dk`, `google.fi`, `google.pl`, `google.pt`, `google.be`, `google.at`, `google.ch`, `google.ie`, `google.cz`, `google.sk`, `google.hu`, `google.ro`, `google.gr`, `google.bg`, `google.hr`, `google.com.cy`, `google.ee`, `google.is`, `google.lv`, `google.li`, `google.lt`, `google.lu`, `google.com.mt`, and `google.si`.
-- The tab label follows the search language, then the Google Search page language, then the browser language. It uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian.
+- The tab label follows the search language, then the Google Search page language, then the browser language. It uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian. Other languages use Maps.
 - If Google already shows a Maps tab, the extension stays out of the way.
 
 ## Privacy and permissions
