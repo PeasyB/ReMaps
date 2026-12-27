@@ -4,13 +4,13 @@
 
 # Maps button
 
-Puts the Maps tab back in the row on Google Search results, with All, Images, News, and the rest. Google removed that tab for desktop searches in the European Economic Area. The tab opens Google Maps for the same query, in the same tab.
+Puts the Maps tab back in the row on Google Search results, with All, Images, News, and the rest. Google removed that tab for searches in the European Economic Area. The tab opens Google Maps for the same query, in the same tab.
 
 This extension is not made by Google. It does not collect data, and it does not change search results.
 
 ## Requirements
 
-- Firefox 142 or later. The add-on uses Manifest V3.
+- Firefox 142 or later, including Firefox for Android. The add-on uses Manifest V3.
 - Google Search on `google.com` and these European domains: `google.de`, `google.fr`, `google.es`, `google.it`, `google.nl`, `google.se`, `google.no`, `google.dk`, `google.fi`, `google.pl`, `google.pt`, `google.be`, `google.at`, `google.ch`, `google.ie`, `google.cz`, `google.sk`, `google.hu`, `google.ro`, `google.gr`, `google.bg`, `google.hr`, `google.com.cy`, `google.ee`, `google.is`, `google.lv`, `google.li`, `google.lt`, `google.lu`, `google.com.mt`, and `google.si`.
 - The tab label follows the search language (`hl`), then the Google Search page language, then the browser language, and uses Google’s localized Maps tab name, including Kart for Norwegian (`no`, `nb`, and `nn`). Other languages use Maps.
 
@@ -21,7 +21,7 @@ This extension is not made by Google. It does not collect data, and it does not 
 3. Click **Load Temporary Add-on**.
 4. Choose `manifest.json` in this folder.
 
-A temporary add-on disappears when Firefox quits. Load it again the next time you start Firefox.
+A temporary add-on disappears when Firefox quits. Load it again the next time you start Firefox. On Android, install a signed build from AMO instead of temporary loading.
 
 ## Install it permanently in Firefox
 
@@ -34,11 +34,12 @@ zip maps-button.zip manifest.json content.js icon.svg
 ```
 
 1. Sign in at the [Add-on Developer Hub](https://addons.mozilla.org/developers/).
-2. Submit a new add-on and choose **On your own**. That is unlisted self-distribution: Mozilla signs the add-on for you to install yourself, and it is not listed on the public add-ons site.
-3. Upload the zip. After Mozilla signs it, download the `.xpi`.
-4. Open the `.xpi` in Firefox and confirm the install.
+2. Submit a new add-on.
+3. Choose **On this site** to publish a listed add-on on addons.mozilla.org, or **On your own** for unlisted self-distribution.
+4. Upload the zip. After Mozilla signs it, listed builds appear on AMO and unlisted builds can be downloaded as a `.xpi`.
+5. Install from AMO, or open the unlisted `.xpi` in Firefox and confirm the install.
 
-The signed add-on stays installed after Firefox restarts.
+The signed add-on stays installed after Firefox restarts, on desktop and Android.
 
 ## Try it
 
