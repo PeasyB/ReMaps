@@ -6,6 +6,8 @@
 
 Puts the Maps tab back in the row on Google Search results, with All, Images, News, and the rest. Google removed that tab for searches in the European Economic Area. The tab opens Google Maps for the same query, in the same tab.
 
+![Google Search results for Brussels with the restored Maps tab highlighted](screenshot.png)
+
 This extension is not made by Google. It does not collect data, and it does not change search results.
 
 ## Requirements
