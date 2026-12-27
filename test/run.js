@@ -272,29 +272,32 @@ async function testManifestAndroidAndReadme() {
 
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert(/Android/i.test(readme), 'README mentions Firefox for Android');
-  assert(/^## Install$/m.test(readme), 'README has a user-facing Install section');
+  assert(/^## 🦊 Install$/m.test(readme), 'README has a user-facing Install section');
   assert(
     readme.includes('TODO-AMO-URL') || /\[Firefox Add-ons \(AMO\)\]\(https:\/\/addons\.mozilla\.org\//.test(readme),
     'README has an AMO install link or a TODO-AMO-URL placeholder',
   );
-  assert(/^## Compatibility and languages$/m.test(readme), 'README has Compatibility and languages');
+  assert(/^## 🌍 Compatibility and languages$/m.test(readme), 'README has Compatibility and languages');
   assert(/Kart/.test(readme), 'README mentions the Norwegian Kart label');
-  assert(/^## Privacy and permissions$/m.test(readme), 'README has Privacy and permissions');
+  assert(/^## 🔒 Privacy and permissions$/m.test(readme), 'README has Privacy and permissions');
   assert(
     /data_collection_permissions/.test(readme) && /none/.test(readme),
     'README states data_collection_permissions none',
   );
-  assert(/^## Development$/m.test(readme), 'README tucks contributor steps under Development');
+  assert(/^## 🛠️ Development$/m.test(readme), 'README tucks contributor steps under Development');
   assert(/about:debugging/.test(readme), 'README documents temporary loading via about:debugging');
   assert(/node test\/run\.js/.test(readme), 'README documents the local test command');
   assert(/listed/i.test(readme), 'README mentions listed AMO publishing');
   assert(/unlisted|On your own/i.test(readme), 'README still covers unlisted self-distribution');
   assert(
-    readme.includes('zip maps-button.zip manifest.json content.js icon.svg'),
+    readme.includes('zip remaps.zip manifest.json content.js icon.svg'),
     'README keeps the archive-root zip command',
   );
-  assert(/^## License$/m.test(readme), 'README has a License section');
+  assert(/^## 📄 License$/m.test(readme), 'README has a License section');
   assert(readme.includes('[LICENSE](LICENSE)'), 'README links to the MIT LICENSE file');
+  assert(/^## 🇪🇺 Why is the Maps button missing\?$/m.test(readme), 'README explains the EU DMA Maps-tab change');
+  assert(/Digital Markets Act/.test(readme) && /March 2024/.test(readme), 'README names the DMA and March 2024');
+  assert(/ReMaps/.test(readme) && !/Install Maps button/.test(readme), 'README refers to the add-on as ReMaps');
 }
 
 async function main() {
