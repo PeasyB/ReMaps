@@ -102,10 +102,29 @@ function isSearchHref(href) {
   return url !== null && url.pathname === '/search';
 }
 
+function isGoogleHost(hostname) {
+  const host = hostname.toLowerCase();
+  return host === 'google.com' || host.endsWith('.google.com') || /(^|\.)google\.[a-z.]+$/.test(host);
+}
+
+function resolvedUrl(href) {
+  let url = parseHref(href);
+  for (let depth = 0; url && depth < 3; depth += 1) {
+    const path = url.pathname.toLowerCase();
+    if (path !== '/url' && path !== '/url/') break;
+    const next = url.searchParams.get('q') || url.searchParams.get('url');
+    if (!next) break;
+    url = parseHref(next);
+  }
+  return url;
+}
+
 function isMapsHref(href) {
-  const url = parseHref(href);
+  const url = resolvedUrl(href);
   if (!url) return false;
-  if (url.hostname.startsWith('maps.google.')) return true;
+  const host = url.hostname.toLowerCase();
+  if (host.startsWith('maps.google.')) return true;
+  if (!isGoogleHost(host)) return false;
   const path = url.pathname.toLowerCase();
   return path === '/maps' || path.startsWith('/maps/');
 }
@@ -124,6 +143,23 @@ function isCurrent(item) {
 
 function isOwnNode(el) {
   return el.id === TAB_ID || el.closest('#' + TAB_ID) !== null;
+}
+
+function anchorsIn(root) {
+  const anchors = [];
+  if (root.matches('a[href]')) anchors.push(root);
+  for (const anchor of root.querySelectorAll('a[href]')) anchors.push(anchor);
+  return anchors;
+}
+
+function modeLinkCount(root) {
+  let count = 0;
+  for (const anchor of anchorsIn(root)) {
+    const url = parseHref(anchor.getAttribute('href'));
+    if (!url || url.pathname !== '/search') continue;
+    if (url.searchParams.has('udm') || url.searchParams.has('tbm')) count += 1;
+  }
+  return count;
 }
 
 function itemElements(list) {
@@ -150,7 +186,7 @@ function itemElements(list) {
     return best;
   }
 
-  return direct.filter((el) => el.matches('a') || el.querySelector('a'));
+  return direct.filter((el) => el.matches('a, span') || el.querySelector('a'));
 }
 
 function isTabList(list) {
@@ -164,7 +200,9 @@ function isTabList(list) {
 
   for (const item of items) {
     if (isCurrent(item)) current = true;
-    for (const anchor of item.querySelectorAll('a[href]')) {
+    // A real tab is one chip. A wrapper that holds several mode links is the row itself.
+    if (modeLinkCount(item) > 1) return false;
+    for (const anchor of anchorsIn(item)) {
       const url = parseHref(anchor.getAttribute('href'));
       if (!url || url.pathname !== '/search') continue;
       searchLinks += 1;
@@ -179,6 +217,34 @@ function isTabList(list) {
   return current && searchLinks > 0;
 }
 
+function navigationRoots() {
+  const roots = [];
+  const seen = new Set();
+  for (const nav of document.querySelectorAll('nav, [role="navigation"]')) {
+    if (seen.has(nav)) continue;
+    seen.add(nav);
+    roots.push(nav);
+  }
+  return roots;
+}
+
+function tabListIn(nav, classic) {
+  for (const list of nav.querySelectorAll('[role="list"]')) {
+    if (classic && classic.contains(list)) continue;
+    if (isShown(list) && isTabList(list)) return list;
+  }
+
+  // Mobile Google Search often uses a plain <nav> chip row without ARIA list roles.
+  for (const list of nav.querySelectorAll('div, ul, ol')) {
+    if (classic && classic.contains(list)) continue;
+    if (list.getAttribute('role') === 'list') continue;
+    if (isShown(list) && isTabList(list)) return list;
+  }
+
+  if (isTabList(nav)) return nav;
+  return null;
+}
+
 function findTabList() {
   const classic = document.getElementById('hdtb-msb');
   if (classic && isShown(classic)) {
@@ -189,12 +255,10 @@ function findTabList() {
     if (isTabList(classic)) return classic;
   }
 
-  for (const nav of document.querySelectorAll('[role="navigation"]')) {
+  for (const nav of navigationRoots()) {
     if (!isShown(nav)) continue;
-    for (const list of nav.querySelectorAll('[role="list"]')) {
-      if (classic && classic.contains(list)) continue;
-      if (isShown(list) && isTabList(list)) return list;
-    }
+    const list = tabListIn(nav, classic);
+    if (list) return list;
   }
 
   return null;
@@ -235,7 +299,7 @@ function setVisibleLabel(anchor, label) {
 }
 
 function searchAnchor(item) {
-  return [...item.querySelectorAll('a[href]')].find((anchor) => {
+  return anchorsIn(item).find((anchor) => {
     return isSearchHref(anchor.getAttribute('href'));
   });
 }
@@ -326,7 +390,7 @@ function onDomChanged() {
       return;
     }
 
-    const nav = list.closest('[role="navigation"]') || list;
+    const nav = list.closest('nav, [role="navigation"]') || list;
     if (documentObserver || scopedNav !== nav) watchRow(nav);
 
     const query = currentQuery();
