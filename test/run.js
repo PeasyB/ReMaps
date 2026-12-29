@@ -328,7 +328,7 @@ async function testChromeManifest() {
   const firefoxScripts = firefox.content_scripts && firefox.content_scripts[0];
   const chromeScripts = chrome.content_scripts && chrome.content_scripts[0];
 
-  assert(chrome.name === firefox.name, 'Chrome manifest name matches the Firefox manifest');
+  assert(chrome.name === 'ReMaps', 'Chrome manifest name is ReMaps');
   assert(chrome.version === firefox.version, 'Chrome manifest version matches the Firefox manifest');
   assert(
     JSON.stringify(chromeScripts && chromeScripts.matches) === JSON.stringify(firefoxScripts && firefoxScripts.matches),

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Maps button",
+  "name": "ReMaps",
   "version": "1.0",
   "description": "Restores the Maps tab on Google Search results. Not made by Google.",
   "icons": {
