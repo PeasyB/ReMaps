@@ -129,9 +129,21 @@ function isMapsHref(href) {
   return path === '/maps' || path.startsWith('/maps/');
 }
 
+function isHiddenByStyle(el) {
+  const view = el.ownerDocument && el.ownerDocument.defaultView;
+  if (!view || typeof view.getComputedStyle !== 'function') return false;
+  const style = view.getComputedStyle(el);
+  if (!style) return false;
+  if (style.display === 'none') return true;
+  if (style.visibility === 'hidden' || style.visibility === 'collapse') return true;
+  const opacity = Number.parseFloat(style.opacity);
+  return !Number.isNaN(opacity) && opacity === 0;
+}
+
 function isShown(el) {
   for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
     if (node.hidden) return false;
+    if (isHiddenByStyle(node)) return false;
   }
   return true;
 }
@@ -152,14 +164,74 @@ function anchorsIn(root) {
   return anchors;
 }
 
+function nestedListBetween(root, node) {
+  let el = node.parentElement;
+  while (el && el !== root) {
+    if (el.getAttribute('role') === 'list') return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+function isModeHref(href) {
+  const url = parseHref(href);
+  return Boolean(url && url.pathname === '/search' && (url.searchParams.has('udm') || url.searchParams.has('tbm')));
+}
+
 function modeLinkCount(root) {
   let count = 0;
   for (const anchor of anchorsIn(root)) {
-    const url = parseHref(anchor.getAttribute('href'));
-    if (!url || url.pathname !== '/search') continue;
-    if (url.searchParams.has('udm') || url.searchParams.has('tbm')) count += 1;
+    if (nestedListBetween(root, anchor)) continue;
+    if (anchor !== root && !isShown(anchor)) continue;
+    if (isModeHref(anchor.getAttribute('href'))) count += 1;
   }
   return count;
+}
+
+function isNestedList(list) {
+  const parent = list.parentElement;
+  return Boolean(parent && parent.closest('[role="list"]'));
+}
+
+function isFilterOrTopicList(list) {
+  for (let node = list; node && node.nodeType === 1; node = node.parentElement) {
+    const label = node.getAttribute('aria-label');
+    if (label && /filters and topics/i.test(label)) return true;
+  }
+
+  let searchLinks = 0;
+  let refinementLinks = 0;
+  for (const anchor of list.querySelectorAll('a[href]')) {
+    if (isOwnNode(anchor)) continue;
+    const url = parseHref(anchor.getAttribute('href'));
+    if (!url || url.pathname !== '/search') continue;
+    searchLinks += 1;
+    if (url.searchParams.has('uds')) refinementLinks += 1;
+  }
+  return searchLinks >= 2 && refinementLinks === searchLinks;
+}
+
+function isAllLikeItem(item) {
+  if (item.querySelector('[role="list"]')) return false;
+  if (isCurrent(item)) return true;
+  const anchor = searchAnchor(item) || (item.matches('a') ? item : null);
+  if (!anchor) return modeLinkCount(item) === 0 && item.textContent.trim() !== '';
+  const href = anchor.getAttribute('href');
+  if (href == null || href === '') return true;
+  return isSearchHref(href) && !isModeHref(href);
+}
+
+function looksLikeVerticalRow(list) {
+  const items = itemElements(list);
+  if (items.length < 2) return false;
+
+  let modeLinks = 0;
+  let hasAllLike = false;
+  for (const item of items) {
+    if (isAllLikeItem(item)) hasAllLike = true;
+    modeLinks += modeLinkCount(item);
+  }
+  return hasAllLike && modeLinks >= 2;
 }
 
 function itemElements(list) {
@@ -190,6 +262,8 @@ function itemElements(list) {
 }
 
 function isTabList(list) {
+  if (isFilterOrTopicList(list)) return false;
+
   const items = itemElements(list);
   if (items.length < 2) return false;
 
@@ -201,8 +275,11 @@ function isTabList(list) {
   for (const item of items) {
     if (isCurrent(item)) current = true;
     // A real tab is one chip. A wrapper that holds several mode links is the row itself.
+    // Ignore mode links that belong to a nested list, such as the More menu.
     if (modeLinkCount(item) > 1) return false;
     for (const anchor of anchorsIn(item)) {
+      if (nestedListBetween(item, anchor)) continue;
+      if (anchor !== item && !isShown(anchor)) continue;
       const url = parseHref(anchor.getAttribute('href'));
       if (!url || url.pathname !== '/search') continue;
       searchLinks += 1;
@@ -231,6 +308,7 @@ function navigationRoots() {
 function tabListIn(nav, classic) {
   for (const list of nav.querySelectorAll('[role="list"]')) {
     if (classic && classic.contains(list)) continue;
+    if (isNestedList(list) || isFilterOrTopicList(list)) continue;
     if (isShown(list) && isTabList(list)) return list;
   }
 
@@ -238,6 +316,7 @@ function tabListIn(nav, classic) {
   for (const list of nav.querySelectorAll('div, ul, ol')) {
     if (classic && classic.contains(list)) continue;
     if (list.getAttribute('role') === 'list') continue;
+    if (isFilterOrTopicList(list)) continue;
     if (isShown(list) && isTabList(list)) return list;
   }
 
@@ -245,7 +324,20 @@ function tabListIn(nav, classic) {
   return null;
 }
 
+function tabListFromCurrent() {
+  for (const current of document.querySelectorAll('[aria-current="page"]')) {
+    if (!isShown(current)) continue;
+    const list = current.closest('[role="list"]');
+    if (!list || isNestedList(list) || isFilterOrTopicList(list)) continue;
+    if (isShown(list) && isTabList(list) && looksLikeVerticalRow(list)) return list;
+  }
+  return null;
+}
+
 function findTabList() {
+  const currentList = tabListFromCurrent();
+  if (currentList) return currentList;
+
   const classic = document.getElementById('hdtb-msb');
   if (classic && isShown(classic)) {
     const inner = [...classic.querySelectorAll('[role="list"]')].find((list) => {
@@ -257,11 +349,19 @@ function findTabList() {
 
   for (const nav of navigationRoots()) {
     if (!isShown(nav)) continue;
+    if (isFilterOrTopicList(nav)) continue;
     const list = tabListIn(nav, classic);
     if (list) return list;
   }
 
   return null;
+}
+
+function isStableTabPlacement(tab) {
+  const parent = tab.parentElement;
+  if (!parent || !isShown(parent) || isFilterOrTopicList(parent) || !isTabList(parent)) return false;
+  if (parent.getAttribute('role') === 'list' && isNestedList(parent)) return false;
+  return true;
 }
 
 function listHasOtherMaps(list) {
@@ -384,6 +484,24 @@ function onDomChanged() {
   if (updating) return;
   updating = true;
   try {
+    const own = document.getElementById(TAB_ID);
+    if (own && isStableTabPlacement(own)) {
+      const placed = own.parentElement;
+      const nav = placed.closest('nav, [role="navigation"]') || placed;
+      if (documentObserver || scopedNav !== nav) watchRow(nav);
+
+      const query = currentQuery();
+      if (!query) return;
+      if (listHasOtherMaps(placed)) {
+        own.remove();
+        return;
+      }
+      const anchor = primaryAnchor(own);
+      const href = mapsHref(query);
+      if (anchor && anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
+      return;
+    }
+
     const list = findTabList();
     if (!list) {
       if (!documentObserver) watchDocument();
@@ -397,12 +515,10 @@ function onDomChanged() {
     if (!query) return;
 
     if (listHasOtherMaps(list)) {
-      const own = document.getElementById(TAB_ID);
       if (own) own.remove();
       return;
     }
 
-    const own = document.getElementById(TAB_ID);
     if (own && list.contains(own)) {
       const anchor = primaryAnchor(own);
       const href = mapsHref(query);
