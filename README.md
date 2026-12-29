@@ -22,13 +22,24 @@ The little map preview might still appear. The one-click jump to Maps did not.
 
 ## 🦊 Install
 
+### Firefox
+
 Install ReMaps from [Firefox Add-ons (AMO)](TODO-AMO-URL). It runs on desktop Firefox 142 or later and Firefox for Android 142 or later.
 
 `TODO-AMO-URL` is a placeholder. Replace it with the live add-on page after the listing is published on addons.mozilla.org.
 
+### Chrome and Chromium browsers
+
+Install ReMaps from the [Chrome Web Store](TODO-CWS-URL). It runs on desktop Chrome, Edge, Brave, Vivaldi, and other Chromium browsers.
+
+Chrome on Android does not support extensions.
+
+`TODO-CWS-URL` is a placeholder. Replace it with the live listing after the extension is published on the Chrome Web Store.
+
 ## 🌍 Compatibility and languages
 
 - Desktop Firefox 142 or later, and Firefox for Android 142 or later.
+- Desktop Chrome, Edge, Brave, Vivaldi, and other Chromium browsers. Chrome on Android does not support extensions.
 - Google Search on `google.com` and these 31 European domains: `google.de`, `google.fr`, `google.es`, `google.it`, `google.nl`, `google.se`, `google.no`, `google.dk`, `google.fi`, `google.pl`, `google.pt`, `google.be`, `google.at`, `google.ch`, `google.ie`, `google.cz`, `google.sk`, `google.hu`, `google.ro`, `google.gr`, `google.bg`, `google.hr`, `google.com.cy`, `google.ee`, `google.is`, `google.lv`, `google.li`, `google.lt`, `google.lu`, `google.com.mt`, and `google.si`.
 - The tab label follows the search language, then the Google Search page language, then the browser language. ReMaps uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian, `Karten` for German, and `Cartes` for French. Other languages fall back to `Maps`.
 - If Google already shows a Maps tab, ReMaps stays out of the way.
@@ -50,21 +61,40 @@ Install ReMaps from [Firefox Add-ons (AMO)](TODO-AMO-URL). It runs on desktop Fi
 
 A temporary add-on is removed when Firefox quits. Load it again after the next start. On Android, install a signed build from AMO.
 
+### Load unpacked in Chrome
+
+1. Run `node scripts/build.js`.
+2. Open `chrome://extensions`.
+3. Turn on **Developer mode**.
+4. Click **Load unpacked**.
+5. Choose the `dist/chrome` folder.
+
+The same unpacked folder works in Edge, Brave, Vivaldi, and other desktop Chromium browsers.
+
 ### Run the tests
 
 ```bash
 node test/run.js
 ```
 
-### Package for AMO
+### Package for AMO and the Chrome Web Store
 
-Zip `manifest.json`, `content.js`, and `icon.svg` so `manifest.json` stays at the archive root:
+```bash
+node scripts/build.js
+```
+
+The script writes two zips in `dist/`, each with `manifest.json` at the archive root:
+
+- `dist/remaps-firefox.zip` contains `manifest.json`, `content.js`, and `icon.svg`, matching the current AMO package.
+- `dist/remaps-chrome.zip` contains `manifest.json` (from `manifest.chrome.json`), `content.js`, and the PNG icons.
+
+Submit the Firefox zip on the [Add-on Developer Hub](https://addons.mozilla.org/developers/) as a listed add-on on addons.mozilla.org, or as an unlisted add-on for self-distribution. Submit the Chrome zip on the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole).
+
+To inspect the Firefox archive layout without the build script:
 
 ```bash
 zip remaps.zip manifest.json content.js icon.svg
 ```
-
-Submit the zip on the [Add-on Developer Hub](https://addons.mozilla.org/developers/) as a listed add-on on addons.mozilla.org, or as an unlisted add-on for self-distribution.
 
 ## 📄 License
 

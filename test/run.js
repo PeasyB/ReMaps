@@ -289,6 +289,13 @@ async function testManifestAndroidAndReadme() {
   assert(/node test\/run\.js/.test(readme), 'README documents the local test command');
   assert(/listed/i.test(readme), 'README mentions listed AMO publishing');
   assert(/unlisted|On your own/i.test(readme), 'README still covers unlisted self-distribution');
+  assert(/node scripts\/build\.js/.test(readme), 'README documents the build command');
+  assert(/chrome:\/\/extensions/.test(readme), 'README documents loading unpacked in chrome://extensions');
+  assert(
+    readme.includes('TODO-CWS-URL') || /\[Chrome Web Store\]\(https:\/\/chromewebstore\.google\.com\//.test(readme),
+    'README has a Chrome Web Store install link or a TODO-CWS-URL placeholder',
+  );
+  assert(/Chrome on Android does not support extensions/.test(readme), 'README notes that Chrome on Android does not support extensions');
   assert(
     readme.includes('zip remaps.zip manifest.json content.js icon.svg'),
     'README keeps the archive-root zip command',
@@ -300,6 +307,69 @@ async function testManifestAndroidAndReadme() {
   assert(/ReMaps/.test(readme) && !/Install Maps button/.test(readme), 'README refers to the add-on as ReMaps');
 }
 
+function pngSize(filePath) {
+  const buf = fs.readFileSync(filePath);
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(signature)) {
+    throw new Error(filePath + ' is not a PNG');
+  }
+  if (buf.toString('ascii', 12, 16) !== 'IHDR') {
+    throw new Error(filePath + ' is missing a PNG IHDR chunk');
+  }
+  return {
+    width: buf.readUInt32BE(16),
+    height: buf.readUInt32BE(20),
+  };
+}
+
+async function testChromeManifest() {
+  const firefox = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  const chrome = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.chrome.json'), 'utf8'));
+  const firefoxScripts = firefox.content_scripts && firefox.content_scripts[0];
+  const chromeScripts = chrome.content_scripts && chrome.content_scripts[0];
+
+  assert(chrome.name === 'ReMaps', 'Chrome manifest name is ReMaps');
+  assert(chrome.version === firefox.version, 'Chrome manifest version matches the Firefox manifest');
+  assert(
+    JSON.stringify(chromeScripts && chromeScripts.matches) === JSON.stringify(firefoxScripts && firefoxScripts.matches),
+    'Chrome manifest content_scripts matches equal the Firefox manifest',
+  );
+  assert(
+    JSON.stringify(chromeScripts && chromeScripts.js) === JSON.stringify(firefoxScripts && firefoxScripts.js),
+    'Chrome manifest content_scripts js equals the Firefox manifest',
+  );
+  assert(
+    chromeScripts && firefoxScripts && chromeScripts.run_at === firefoxScripts.run_at,
+    'Chrome manifest content_scripts run_at equals the Firefox manifest',
+  );
+  assert(
+    !Object.prototype.hasOwnProperty.call(chrome, 'browser_specific_settings'),
+    'Chrome manifest has no browser_specific_settings',
+  );
+  assert(
+    typeof chrome.description === 'string' && chrome.description.length <= 132,
+    'Chrome manifest description is 132 characters or fewer',
+  );
+
+  const expectedIcons = [
+    { key: '16', file: 'icons/icon-16.png', size: 16 },
+    { key: '48', file: 'icons/icon-48.png', size: 48 },
+    { key: '128', file: 'icons/icon-128.png', size: 128 },
+  ];
+  for (const icon of expectedIcons) {
+    const declared = chrome.icons && chrome.icons[icon.key];
+    assert(declared === icon.file, 'Chrome manifest icons.' + icon.key + ' points at ' + icon.file);
+    const iconPath = path.join(ROOT, icon.file);
+    assert(fs.existsSync(iconPath), icon.file + ' exists');
+    if (!fs.existsSync(iconPath)) continue;
+    const size = pngSize(iconPath);
+    assert(
+      size.width === icon.size && size.height === icon.size,
+      icon.file + ' is ' + icon.size + 'x' + icon.size,
+    );
+  }
+}
+
 async function main() {
   await testMobileNativeMapsPresent();
   await testMobileInsertWhenMapsMissing();
@@ -307,6 +377,7 @@ async function main() {
   await testDesktopInsertAndSkipNative();
   await testMobileAriaLayout();
   await testManifestAndroidAndReadme();
+  await testChromeManifest();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   if (failed) process.exit(1);
