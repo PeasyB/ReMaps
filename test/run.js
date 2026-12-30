@@ -322,6 +322,127 @@ function pngSize(filePath) {
   };
 }
 
+const GOOGLE_BE_CASES = [
+  {
+    file: 'desktop-google-be-all.html',
+    url: 'https://www.google.be/search?q=Brussels&hl=en',
+    page: 'All',
+  },
+  {
+    file: 'desktop-google-be-images.html',
+    url: 'https://www.google.be/search?q=Brussels&hl=en&udm=2',
+    page: 'Images',
+  },
+  {
+    file: 'desktop-google-be-forums.html',
+    url: 'https://www.google.be/search?q=Brussels&hl=en&udm=forums',
+    page: 'Forums',
+  },
+  {
+    file: 'desktop-google-be-news.html',
+    url: 'https://www.google.be/search?q=Brussels&hl=en&tbm=nws',
+    page: 'News',
+  },
+];
+
+function directItemLabels(list) {
+  return [...list.children]
+    .filter((el) => el.nodeType === 1)
+    .map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+}
+
+function realTabRow(document) {
+  for (const list of document.querySelectorAll('[role="list"]')) {
+    const labels = directItemLabels(list);
+    const hasAll = labels.some((label) => label === 'All' || label.startsWith('All '));
+    const hasImages = labels.some((label) => label === 'Images' || label.startsWith('Images '));
+    const hasNews = labels.some((label) => label === 'News' || label.startsWith('News '));
+    if (hasAll && hasImages && hasNews) return list;
+  }
+  return null;
+}
+
+function moreMenuList(row) {
+  return row ? row.querySelector('[role="list"]') : null;
+}
+
+function assertMapsTabInRealRow(document, prefix) {
+  const tabs = document.querySelectorAll('#maps-button-tab');
+  const tab = mapsTab(document);
+  const row = realTabRow(document);
+  const chips = document.querySelector('.IUOThf');
+  const more = moreMenuList(row);
+
+  assert(tabs.length === 1, prefix + ': inserts exactly one Maps tab');
+  assert(row !== null, prefix + ': fixture has a real tab row with All, Images and News');
+  assert(
+    tab && row && tab.parentElement === row,
+    prefix + ': inserts the Maps tab as a direct item of the real tab row',
+  );
+  assert(
+    tab && !(chips && chips.contains(tab)),
+    prefix + ': does not insert the Maps tab into .IUOThf chips',
+  );
+  assert(
+    tab && !(more && more.contains(tab)),
+    prefix + ': does not insert the Maps tab into the More menu list',
+  );
+}
+
+async function testGoogleBeVerticalPlacement() {
+  // The trimmed captures keep class names but drop Google's stylesheets.
+  // Each fixture therefore sets inline style="display:none" on the More menu
+  // container (.R0DW9c), matching the live collapsed menu.
+  for (const testCase of GOOGLE_BE_CASES) {
+    const html = loadFixture(testCase.file);
+    assert(
+      /class="R0DW9c"[^>]*style="display:none"/.test(html),
+      testCase.file + ': hides the collapsed More menu with inline display:none for jsdom',
+    );
+    const { window } = openPage(html, testCase.url);
+    assertMapsTabInRealRow(window.document, testCase.page + ' (' + testCase.file + ')');
+  }
+}
+
+function stripToEarlyTabRow(html) {
+  return html
+    .replace(/(<div class="vH6rvf[^"]*"[^>]*>)[\s\S]*?(<\/div><\/div><\/div>)/, '$1$2')
+    .replace(/<div class="rfiSsc YNk70c">[\s\S]*$/, '</div>\n</body>\n</html>\n');
+}
+
+async function testGoogleBeTimingKeepsTabInRow() {
+  for (const testCase of GOOGLE_BE_CASES) {
+    const settled = loadFixture(testCase.file);
+    const early = stripToEarlyTabRow(settled);
+    const { window } = openPage(early, testCase.url);
+    const { document } = window;
+    const row = realTabRow(document);
+    assert(
+      mapsTab(document) && row && mapsTab(document).parentElement === row,
+      testCase.page + ': inserts into the real tab row while the More menu is empty',
+    );
+
+    const settledDom = new JSDOM(settled);
+    const settledRow = realTabRow(settledDom.window.document);
+    const settledMore = moreMenuList(settledRow);
+    const liveMore = moreMenuList(row);
+    if (liveMore && settledMore) liveMore.innerHTML = settledMore.innerHTML;
+
+    const settledChipsNav = settledDom.window.document.querySelector('.rfiSsc');
+    if (settledChipsNav) document.getElementById('cnt').appendChild(settledChipsNav);
+
+    try {
+      await waitFor(document, () => {
+        const tab = mapsTab(document);
+        return tab && row && tab.parentElement === row && document.querySelectorAll('#maps-button-tab').length === 1;
+      }, 1000);
+      assertMapsTabInRealRow(document, testCase.page + ' after More menu' + (settledChipsNav ? ' and chips' : '') + ' populate');
+    } catch {
+      assertMapsTabInRealRow(document, testCase.page + ' after More menu' + (settledChipsNav ? ' and chips' : '') + ' populate');
+    }
+  }
+}
+
 async function testChromeManifest() {
   const firefox = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
   const chrome = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.chrome.json'), 'utf8'));
@@ -377,6 +498,8 @@ async function main() {
   await testDesktopInsertAndSkipNative();
   await testMobileAriaLayout();
   await testManifestAndroidAndReadme();
+  await testGoogleBeVerticalPlacement();
+  await testGoogleBeTimingKeepsTabInRow();
   await testChromeManifest();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
