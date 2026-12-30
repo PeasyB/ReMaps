@@ -1,0 +1,14 @@
+{
+  "name": "remaps",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Restores the Maps tab on Google Search results.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/run.js",
+    "build": "node scripts/build.js"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}
