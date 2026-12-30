@@ -6,6 +6,8 @@
 
 **The Maps tab, back on Google Search.** One click, the same query, the same tab.
 
+[![Firefox Add-ons](https://img.shields.io/amo/v/remaps)](https://addons.mozilla.org/firefox/addon/remaps/)
+
 ![Google Search results for Brussels with the restored Maps tab highlighted](screenshot.png)
 
 ReMaps tucks a Maps tab back into the familiar row with All, Images, News, and the rest. Search for a café, a station, or a whole city — tap Maps and Google Maps opens for that query.
@@ -24,9 +26,7 @@ The little map preview might still appear. The one-click jump to Maps did not.
 
 ### Firefox
 
-Install ReMaps from [Firefox Add-ons (AMO)](TODO-AMO-URL). It runs on desktop Firefox 142 or later and Firefox for Android 142 or later.
-
-`TODO-AMO-URL` is a placeholder. Replace it with the live add-on page after the listing is published on addons.mozilla.org.
+Install ReMaps from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/remaps/). It runs on desktop Firefox 142 or later and Firefox for Android 142 or later.
 
 ### Chrome and Chromium browsers
 
