@@ -6,6 +6,7 @@
 - Uses the Maps label for a search language ReMaps does not translate, instead of switching to the page or browser language.
 - Keeps the restored Maps tab when a Maps link is only tucked away in the More menu.
 - Updates the tab name when the search language changes, and removes the tab when the search query is gone.
+- Refreshes the Maps tab when the search address changes, including Back and Forward.
 - Adds the project homepage for the Firefox and Chrome listings.
 
 ## 1.0.1
