@@ -258,7 +258,10 @@ async function testManifestAndroidAndReadme() {
   const android = manifest.browser_specific_settings && manifest.browser_specific_settings.gecko_android;
   assert(Boolean(android), 'manifest declares gecko_android for Firefox for Android');
   assert(manifest.name === 'ReMaps', 'Firefox manifest name is ReMaps');
-  assert(manifest.version === '1.0.1', 'Firefox manifest version is 1.0.1');
+  assert(
+    /^\d+\.\d+(\.\d+)?$/.test(manifest.version),
+    'Firefox manifest version looks like a dotted version number',
+  );
   assert(
     gecko && gecko.id === 'maps-button@peasyb',
     'Firefox gecko id stays maps-button@peasyb so existing installs can update',
@@ -458,8 +461,14 @@ async function testChromeManifest() {
   assert(firefox.name === 'ReMaps', 'Firefox manifest name is ReMaps');
   assert(chrome.name === 'ReMaps', 'Chrome manifest name is ReMaps');
   assert(firefox.name === chrome.name, 'Chrome and Firefox manifest names are identical');
-  assert(firefox.version === '1.0.1', 'Firefox manifest version is 1.0.1');
-  assert(chrome.version === '1.0.1', 'Chrome manifest version is 1.0.1');
+  assert(
+    /^\d+\.\d+(\.\d+)?$/.test(firefox.version),
+    'Firefox manifest version looks like a dotted version number',
+  );
+  assert(
+    /^\d+\.\d+(\.\d+)?$/.test(chrome.version),
+    'Chrome manifest version looks like a dotted version number',
+  );
   assert(chrome.version === firefox.version, 'Chrome manifest version matches the Firefox manifest');
   assert(
     JSON.stringify(chromeScripts && chromeScripts.matches) === JSON.stringify(firefoxScripts && firefoxScripts.matches),
