@@ -41,7 +41,7 @@ Chrome on Android does not support extensions.
 - Desktop Firefox 142 or later, and Firefox for Android 142 or later.
 - Desktop Chrome, Edge, Brave, Vivaldi, and other Chromium browsers. Chrome on Android does not support extensions.
 - Google Search on `google.com` and these 31 European domains: `google.de`, `google.fr`, `google.es`, `google.it`, `google.nl`, `google.se`, `google.no`, `google.dk`, `google.fi`, `google.pl`, `google.pt`, `google.be`, `google.at`, `google.ch`, `google.ie`, `google.cz`, `google.sk`, `google.hu`, `google.ro`, `google.gr`, `google.bg`, `google.hr`, `google.com.cy`, `google.ee`, `google.is`, `google.lv`, `google.li`, `google.lt`, `google.lu`, `google.com.mt`, and `google.si`.
-- The tab label follows the search language, then the Google Search page language, then the browser language. ReMaps uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian, `Karten` for German, and `Cartes` for French. Other languages fall back to `Maps`.
+- The tab label follows the search language, then the Google Search page language, then the browser language. ReMaps uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian, `Karten` for German, and `Cartes` for French. If that language is not supported, the tab is labeled `Maps`.
 - If Google already shows a Maps tab, ReMaps stays out of the way.
 
 ## 🔒 Privacy and permissions
