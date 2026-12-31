@@ -66,6 +66,7 @@ On those pages, ReMaps only reads the search query so it can build the Maps link
 - ReMaps does not add a tab if Google already shows Maps.
 - A Google layout change can temporarily break the tab.
 - Report problems on [GitHub Issues](https://github.com/PeasyB/ReMaps/issues).
+- Security issues should be reported privately; see [SECURITY.md](SECURITY.md).
 - See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## 🛠️ Development
