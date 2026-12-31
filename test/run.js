@@ -1076,9 +1076,18 @@ function mapTerms(document) {
 function nearbyMapControls(document) {
   const region = mapRegion(document);
   if (!region) return [];
-  const root = region.parentElement && region.parentElement.parentElement;
-  if (!root) return [];
-  return [...root.querySelectorAll('[role="button"]')].filter((button) => !region.contains(button));
+  const wrapper = region.parentElement;
+  const host = wrapper && wrapper.parentElement;
+  if (!wrapper || !host) return [];
+  const zoom = [...wrapper.querySelectorAll('[role="button"]')].filter((button) => !region.contains(button));
+  const expand = [...host.children].filter((child) => {
+    return child !== wrapper && child.getAttribute('role') === 'button';
+  });
+  return expand.concat(zoom);
+}
+
+function unrelatedPanelButton(document) {
+  return document.querySelector('[aria-label="Del"]');
 }
 
 async function testDisabledKnowledgePanelMapsBecomeLinks() {
@@ -1144,6 +1153,14 @@ async function testDisabledKnowledgePanelMapsBecomeLinks() {
       controls.every((control) => Number(control.style.zIndex) > Number(link.style.zIndex)),
       testCase.file + ': stacks expand and zoom above the map link',
     );
+    if (testCase.file === 'desktop-map-oslo.html') {
+      const share = unrelatedPanelButton(document);
+      assert(share !== null, 'desktop-map-oslo.html: fixture includes an unrelated Share button');
+      assert(
+        share && share.style.pointerEvents === 'none' && share.style.zIndex === '',
+        'desktop-map-oslo.html: leaves an unrelated panel button untouched',
+      );
+    }
   }
 }
 
@@ -1252,6 +1269,35 @@ async function testPagesWithoutMapsGetNoMapLink() {
     const { window } = openPage(loadFixture(file), url);
     assert(mapLinks(window.document).length === 0, file + ': adds no map link when the page has no knowledge-panel map');
   }
+}
+
+async function testNoMapWorkWithoutTermsLink() {
+  const html = loadFixture('desktop-map-oslo.html').replace(
+    '<a href="https://www.google.com/intl/no-NO/help/terms_maps/">Vilkår</a>',
+    '',
+  );
+  const { window } = openPage(html, 'https://www.google.no/search?q=Oslo&hl=nb');
+  assert(
+    mapLinks(window.document).length === 0,
+    'does no map-link work when the page has no Maps Terms link',
+  );
+}
+
+async function testMapStylesStayPutOnRepeatSync() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const terms = mapTerms(document);
+  const expand = document.querySelector('[aria-label="Vis kartet"]');
+  assert(terms && expand, 'style-idempotence setup found Terms and expand');
+  const termsZ = terms && terms.style.zIndex;
+  const expandZ = expand && expand.style.zIndex;
+  document.body.appendChild(document.createComment('repeat-map-sync'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(terms && terms.style.zIndex === termsZ, 'repeat map sync does not rewrite Terms styles');
+  assert(expand && expand.style.zIndex === expandZ, 'repeat map sync does not rewrite expand styles');
 }
 
 async function testLateMapInsertGetsALink() {
@@ -1391,6 +1437,8 @@ async function main() {
   await testMapLinkRemovedOffSearch();
   await testMapLinkRemovedWhenQueryGone();
   await testPagesWithoutMapsGetNoMapLink();
+  await testNoMapWorkWithoutTermsLink();
+  await testMapStylesStayPutOnRepeatSync();
   await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -11,7 +11,8 @@
 // Once the row is in the page, observation is limited to that navigation
 // and its ancestors (childList only above the row) so a redraw can put
 // the tab back without watching every Google result update.
-// Maps sit outside that row, so a separate document observer watches for them.
+// Maps sit outside that row, so a separate document observer watches for them
+// and only runs the cheap map sync.
 
 const TAB_ID = 'maps-button-tab';
 const MAP_LINK_CLASS = 'maps-button-map-link';
@@ -605,7 +606,10 @@ function watchRow(nav) {
 }
 
 const restoredStyles = new Map();
+const styledRegions = new WeakSet();
 let mapObserver = null;
+let mapSyncQueued = false;
+let mapUpdating = false;
 
 function mapLinks() {
   return [...document.querySelectorAll('a.' + MAP_LINK_CLASS)];
@@ -613,6 +617,10 @@ function mapLinks() {
 
 function isMapLink(el) {
   return Boolean(el && el.classList && el.classList.contains(MAP_LINK_CLASS));
+}
+
+function termsLink() {
+  return document.querySelector('a[href*="/help/terms_maps"]');
 }
 
 function rememberStyle(el, property) {
@@ -644,9 +652,15 @@ function knowledgePanelMaps() {
   // TODO: the small place thumbnail (#lu_map), address-search map, and local
   // 3-pack map were not in the saved pages. Add them only with similarly
   // stable signals, not Google class names.
-  return [...document.querySelectorAll('[role="region"]')].filter((region) => {
-    return region.querySelector('a[href*="/help/terms_maps"]');
-  });
+  const regions = [];
+  const seen = new Set();
+  for (const terms of document.querySelectorAll('a[href*="/help/terms_maps"]')) {
+    const region = terms.closest('[role="region"]');
+    if (!region || seen.has(region)) continue;
+    seen.add(region);
+    regions.push(region);
+  }
+  return regions;
 }
 
 function mapIsDisabled(region) {
@@ -676,53 +690,72 @@ function mapAlreadyLinked(region) {
   return false;
 }
 
-function mapControlRoot(region) {
-  // Zoom sits beside the region; expand and collapse sit one or two levels higher.
-  let node = region.parentElement;
-  let root = node;
-  for (let depth = 0; depth < 4 && node; depth += 1) {
-    root = node;
-    node = node.parentElement;
-  }
-  return root;
+function boxesOverlap(a, b) {
+  if (!a || !b || typeof a.getBoundingClientRect !== 'function') return true;
+  const first = a.getBoundingClientRect();
+  const second = b.getBoundingClientRect();
+  // A hidden control has an empty box now, but it still needs to work when shown.
+  if (first.width === 0 || first.height === 0 || second.width === 0 || second.height === 0) return true;
+  return !(
+    first.right <= second.left
+    || first.left >= second.right
+    || first.bottom <= second.top
+    || first.top >= second.bottom
+  );
 }
 
-function freeMapControls(region) {
-  // The overlay sits on the tiles. Terms, expand, collapse, and zoom must stay
-  // above it, and they inherit pointer-events:none from the disabled wrapper.
+function freeControl(button, link) {
+  setStyle(button, 'pointerEvents', 'auto');
+  if (!boxesOverlap(button, link)) return;
+  const view = button.ownerDocument && button.ownerDocument.defaultView;
+  if (view && view.getComputedStyle(button).position === 'static') {
+    setStyle(button, 'position', 'relative');
+  }
+  setStyle(button, 'zIndex', '1001');
+}
+
+function freeMapControls(region, link) {
+  // Terms sits inside the region, under the overlay. Expand overlaps the map
+  // on the saved EU pages; zoom is hidden until the map is opened. Other
+  // knowledge-panel buttons are left alone.
   const terms = region.querySelector('a[href*="/help/terms_maps"]');
   if (terms) {
     setStyle(terms, 'pointerEvents', 'auto');
-    setStyle(terms, 'position', 'relative');
-    setStyle(terms, 'zIndex', '1001');
-  }
-  const root = mapControlRoot(region);
-  if (!root) return;
-  for (const button of root.querySelectorAll('[role="button"]')) {
-    if (region.contains(button) || isMapLink(button)) continue;
-    // z-index only lifts positioned boxes, and the overlay otherwise paints
-    // over the zoom cluster that sits on top of the map.
-    let node = button;
-    while (node && node !== root && !node.contains(region)) {
-      setStyle(node, 'pointerEvents', 'auto');
-      const view = node.ownerDocument && node.ownerDocument.defaultView;
-      if (view && view.getComputedStyle(node).position === 'static') {
-        setStyle(node, 'position', 'relative');
+    // A transformed tile layer traps the attribution bar below the overlay, so
+    // the region child that holds Terms has to sit above the link as well.
+    let branch = terms;
+    while (branch && branch.parentElement !== region) branch = branch.parentElement;
+    if (branch && branch !== region) {
+      const view = branch.ownerDocument && branch.ownerDocument.defaultView;
+      if (view && view.getComputedStyle(branch).position === 'static') {
+        setStyle(branch, 'position', 'relative');
       }
-      setStyle(node, 'zIndex', '1001');
-      node = node.parentElement;
+      setStyle(branch, 'zIndex', '1002');
+    }
+  }
+
+  const wrapper = region.parentElement;
+  if (!wrapper) return;
+  for (const button of wrapper.querySelectorAll('[role="button"]')) {
+    if (!region.contains(button)) freeControl(button, link);
+  }
+  const host = wrapper.parentElement;
+  if (!host) return;
+  for (const child of host.children) {
+    if (child !== wrapper && child.getAttribute('role') === 'button') {
+      freeControl(child, link);
     }
   }
 }
 
 function ensureMapLink(region, query) {
-  const view = region.ownerDocument && region.ownerDocument.defaultView;
-  if (view && view.getComputedStyle(region).position === 'static') {
-    setStyle(region, 'position', 'relative');
-  }
-
   let link = region.querySelector(':scope > a.' + MAP_LINK_CLASS);
-  if (!link) {
+  const created = !link;
+  if (created) {
+    const view = region.ownerDocument && region.ownerDocument.defaultView;
+    if (view && view.getComputedStyle(region).position === 'static') {
+      setStyle(region, 'position', 'relative');
+    }
     link = document.createElement('a');
     link.className = MAP_LINK_CLASS;
     region.appendChild(link);
@@ -732,13 +765,16 @@ function ensureMapLink(region, query) {
   const label = mapsLabel();
   if (link.getAttribute('href') !== href) link.setAttribute('href', href);
   if (link.getAttribute('aria-label') !== label) link.setAttribute('aria-label', label);
-  link.style.position = 'absolute';
-  link.style.inset = '0';
-  link.style.zIndex = '1000';
-  link.style.pointerEvents = 'auto';
-  link.style.cursor = 'pointer';
-  if (link.textContent !== '') link.textContent = '';
-  freeMapControls(region);
+  if (created || !styledRegions.has(region)) {
+    link.style.position = 'absolute';
+    link.style.inset = '0';
+    link.style.zIndex = '1000';
+    link.style.pointerEvents = 'auto';
+    link.style.cursor = 'pointer';
+    if (link.textContent !== '') link.textContent = '';
+    freeMapControls(region, link);
+    styledRegions.add(region);
+  }
   return link;
 }
 
@@ -747,33 +783,49 @@ function removeMapLinks() {
   restoreStyles();
 }
 
+function restyleLinkedMaps() {
+  restoreStyles();
+  for (const link of mapLinks()) {
+    const region = link.parentElement;
+    if (!region) continue;
+    styledRegions.delete(region);
+    freeMapControls(region, link);
+    styledRegions.add(region);
+  }
+}
+
 function syncMaps() {
   const query = currentQuery();
   if (location.pathname !== '/search' || !query) {
-    removeMapLinks();
+    if (mapLinks().length > 0) removeMapLinks();
     return;
   }
 
-  restoreStyles();
+  // Most Google mutations are unrelated to maps. Bail out before walking regions.
+  if (!termsLink() && mapLinks().length === 0) return;
+
   const wanted = new Set();
   for (const region of knowledgePanelMaps()) {
     if (!mapIsDisabled(region) || mapAlreadyLinked(region)) continue;
     wanted.add(ensureMapLink(region, query));
   }
+
+  let removed = false;
   for (const link of mapLinks()) {
-    if (!wanted.has(link)) link.remove();
+    if (!wanted.has(link)) {
+      link.remove();
+      removed = true;
+    }
   }
+  if (removed) restyleLinkedMaps();
 }
 
 function mapsOutOfDate() {
+  // The 200 ms poll must stay cheap: compare query, href, and label only.
   const links = mapLinks();
   const query = currentQuery();
   if (location.pathname !== '/search' || !query) return links.length > 0;
-
-  const disabled = knowledgePanelMaps().filter((region) => {
-    return mapIsDisabled(region) && !mapAlreadyLinked(region);
-  });
-  if (disabled.length !== links.length) return true;
+  if (links.length === 0) return false;
   const href = mapsHref(query);
   const label = mapsLabel();
   return links.some((link) => {
@@ -781,9 +833,30 @@ function mapsOutOfDate() {
   });
 }
 
+function runMapSync() {
+  if (mapUpdating) return;
+  mapUpdating = true;
+  try {
+    syncMaps();
+  } finally {
+    mapUpdating = false;
+  }
+}
+
+function scheduleMapSync() {
+  if (mapSyncQueued) return;
+  mapSyncQueued = true;
+  const run = () => {
+    mapSyncQueued = false;
+    runMapSync();
+  };
+  if (typeof queueMicrotask === 'function') queueMicrotask(run);
+  else Promise.resolve().then(run);
+}
+
 function watchMaps() {
   if (mapObserver) return;
-  mapObserver = new MutationObserver(onDomChanged);
+  mapObserver = new MutationObserver(scheduleMapSync);
   mapObserver.observe(document.documentElement, { childList: true, subtree: true });
 }
 
@@ -793,7 +866,7 @@ function onDomChanged() {
   if (updating) return;
   updating = true;
   try {
-    syncMaps();
+    runMapSync();
 
     const own = document.getElementById(TAB_ID);
     if (location.pathname !== '/search') {
