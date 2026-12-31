@@ -1055,6 +1055,224 @@ async function testChangelog102() {
   const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
   assert(/^## 1\.0\.2\b/m.test(changelog), 'CHANGELOG has a 1.0.2 entry');
   assert(/2026-12-30/.test(changelog), 'CHANGELOG dates the 1.0.2 entry');
+  assert(/^## 1\.1\.0\b/m.test(changelog), 'CHANGELOG has a 1.1.0 entry');
+  assert(/2027-01-01/.test(changelog), 'CHANGELOG dates the 1.1.0 entry');
+}
+
+const MAP_LINK_SELECTOR = 'a.maps-button-map-link';
+
+function mapLinks(document) {
+  return [...document.querySelectorAll(MAP_LINK_SELECTOR)];
+}
+
+function mapRegion(document) {
+  return document.querySelector('[role="region"]');
+}
+
+function mapTerms(document) {
+  return document.querySelector('a[href*="/help/terms_maps"]');
+}
+
+function nearbyMapControls(document) {
+  const region = mapRegion(document);
+  if (!region) return [];
+  const root = region.parentElement && region.parentElement.parentElement;
+  if (!root) return [];
+  return [...root.querySelectorAll('[role="button"]')].filter((button) => !region.contains(button));
+}
+
+async function testDisabledKnowledgePanelMapsBecomeLinks() {
+  const cases = [
+    {
+      file: 'desktop-map-oslo.html',
+      url: 'https://www.google.no/search?q=Oslo&hl=nb',
+      query: 'Oslo',
+      label: 'Kart',
+    },
+    {
+      file: 'desktop-map-brussels.html',
+      url: 'https://www.google.be/search?q=Brussels&hl=en',
+      query: 'Brussels',
+      label: 'Maps',
+    },
+    {
+      file: 'desktop-map-berlin.html',
+      url: 'https://www.google.de/search?q=Berlin&hl=de',
+      query: 'Berlin',
+      label: 'Karten',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const { window } = openPage(loadFixture(testCase.file), testCase.url);
+    const { document } = window;
+    const links = mapLinks(document);
+    const link = links[0];
+    const region = mapRegion(document);
+    const terms = mapTerms(document);
+    const controls = nearbyMapControls(document);
+
+    assert(links.length === 1, testCase.file + ': inserts one Maps link for the disabled map');
+    assert(region && link && link.parentElement === region, testCase.file + ': places the link inside the map region');
+    assert(
+      link && link.getAttribute('href') === mapsHrefFor(testCase.query),
+      testCase.file + ': points the map link at Google Maps for the current query',
+    );
+    assert(
+      link && link.getAttribute('aria-label') === testCase.label,
+      testCase.file + ': labels the map link ' + testCase.label,
+    );
+    assert(link && link.textContent.trim() === '', testCase.file + ': keeps the map link visually empty');
+    assert(
+      link && link.style.pointerEvents === 'auto',
+      testCase.file + ': lets the overlay receive clicks through the disabled map',
+    );
+    assert(terms && link && !link.contains(terms), testCase.file + ': does not wrap the Terms link');
+    assert(
+      Boolean(link) && controls.length >= 3 && controls.every((control) => !link.contains(control)),
+      testCase.file + ': does not cover expand, collapse, or zoom controls',
+    );
+    assert(
+      terms && window.getComputedStyle(terms).pointerEvents !== 'none',
+      testCase.file + ': keeps the Terms link usable',
+    );
+    assert(
+      controls.every((control) => window.getComputedStyle(control).pointerEvents !== 'none'),
+      testCase.file + ': keeps expand and zoom controls usable',
+    );
+    assert(
+      controls.every((control) => Number(control.style.zIndex) > Number(link.style.zIndex)),
+      testCase.file + ': stacks expand and zoom above the map link',
+    );
+  }
+}
+
+async function testMapLinkIsIdempotent() {
+  const { window } = openPage(
+    loadFixture('desktop-map-brussels.html'),
+    'https://www.google.be/search?q=Brussels&hl=en',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 1, 'idempotent map setup inserted one link');
+  document.body.appendChild(document.createComment('map-redraw'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(mapLinks(document).length === 1, 'a later DOM change does not insert a second map link');
+}
+
+async function testEnabledMapIsLeftAlone() {
+  const html = loadFixture('desktop-map-brussels.html').replace(
+    'style="visibility:visible;pointer-events:none;position:absolute;inset:0"',
+    'style="visibility:visible;position:absolute;inset:0"',
+  );
+  const { window } = openPage(html, 'https://www.google.be/search?q=Brussels&hl=en');
+  assert(
+    mapLinks(window.document).length === 0,
+    'a knowledge-panel map that is not disabled is left untouched',
+  );
+}
+
+async function testAlreadyLinkedMapIsLeftAlone() {
+  const html = loadFixture('desktop-map-brussels.html').replace(
+    '<img alt="" src="blob:https://www.google.be/brussels-tile">',
+    '<a href="https://www.google.com/maps/search/?api=1&amp;query=Brussels"><img alt="" src="blob:https://www.google.be/brussels-tile"></a>',
+  );
+  const { window } = openPage(html, 'https://www.google.be/search?q=Brussels&hl=en');
+  assert(
+    window.document.querySelector('[role="region"] a[href*="/maps/"]'),
+    'already-linked fixture keeps a native Maps link inside the region',
+  );
+  assert(
+    mapLinks(window.document).length === 0,
+    'a map that is already inside a Maps link is left untouched',
+  );
+}
+
+async function testMapHrefUpdatesOnQueryChange() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  assert(
+    mapLinks(document)[0] && mapLinks(document)[0].getAttribute('href') === mapsHrefFor('Oslo'),
+    'query-change map setup uses the Oslo href',
+  );
+  window.history.replaceState({}, '', 'https://www.google.no/search?q=Bergen&hl=nb');
+  try {
+    await waitFor(document, () => {
+      const link = mapLinks(document)[0];
+      return link && link.getAttribute('href') === mapsHrefFor('Bergen');
+    }, 1500);
+    assert(true, 'changing the search query updates the map link href');
+  } catch {
+    assert(false, 'changing the search query updates the map link href');
+  }
+}
+
+async function testMapLinkRemovedOffSearch() {
+  const { window } = openPage(
+    loadFixture('desktop-map-berlin.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 1, 'off-search map setup inserted a link');
+  window.history.replaceState({}, '', 'https://www.google.de/maps?q=Berlin&hl=de');
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'leaving /search removes the map link');
+  } catch {
+    assert(false, 'leaving /search removes the map link');
+  }
+}
+
+async function testMapLinkRemovedWhenQueryGone() {
+  const { window } = openPage(
+    loadFixture('desktop-map-berlin.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 1, 'empty-query map setup inserted a link');
+  window.history.replaceState({}, '', 'https://www.google.de/search?hl=de');
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'removing the query removes the map link');
+  } catch {
+    assert(false, 'removing the query removes the map link');
+  }
+}
+
+async function testPagesWithoutMapsGetNoMapLink() {
+  const cases = [
+    ['desktop-google-de.html', 'https://www.google.de/search?q=Berlin&hl=de'],
+    ['desktop-google-be-all.html', 'https://www.google.be/search?q=Brussels&hl=en'],
+    ['mobile-google-no.html', 'https://www.google.no/search?q=Oslo&hl=nb'],
+    ['mobile-google-de.html', 'https://www.google.de/search?q=Berlin&hl=de'],
+  ];
+  for (const [file, url] of cases) {
+    const { window } = openPage(loadFixture(file), url);
+    assert(mapLinks(window.document).length === 0, file + ': adds no map link when the page has no knowledge-panel map');
+  }
+}
+
+async function testLateMapInsertGetsALink() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 0, 'late map setup starts with no map link');
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div style="pointer-events:none"><div role="region" aria-label="Karte">'
+      + '<a href="https://www.google.com/intl/de/help/terms_maps/">Nutzungsbedingungen</a>'
+      + '</div></div>',
+  );
+  try {
+    await waitFor(document, () => mapLinks(document).length === 1, 1500);
+    assert(true, 'a disabled map inserted later still gets a Maps link');
+  } catch {
+    assert(false, 'a disabled map inserted later still gets a Maps link');
+  }
 }
 
 async function testChromeManifest() {
@@ -1075,8 +1293,8 @@ async function testChromeManifest() {
     'Chrome manifest version looks like a dotted version number',
   );
   assert(chrome.version === firefox.version, 'Chrome manifest version matches the Firefox manifest');
-  assert(firefox.version === '1.0.2', 'Firefox manifest version is 1.0.2');
-  assert(chrome.version === '1.0.2', 'Chrome manifest version is 1.0.2');
+  assert(firefox.version === '1.1.0', 'Firefox manifest version is 1.1.0');
+  assert(chrome.version === '1.1.0', 'Chrome manifest version is 1.1.0');
   assert(
     firefox.homepage_url === 'https://github.com/PeasyB/ReMaps',
     'Firefox manifest homepage_url is the GitHub repository',
@@ -1165,6 +1383,15 @@ async function main() {
   await testRepositionsWhenRowIsReordered();
   await testChromeManifest();
   await testChangelog102();
+  await testDisabledKnowledgePanelMapsBecomeLinks();
+  await testMapLinkIsIdempotent();
+  await testEnabledMapIsLeftAlone();
+  await testAlreadyLinkedMapIsLeftAlone();
+  await testMapHrefUpdatesOnQueryChange();
+  await testMapLinkRemovedOffSearch();
+  await testMapLinkRemovedWhenQueryGone();
+  await testPagesWithoutMapsGetNoMapLink();
+  await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

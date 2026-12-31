@@ -10,7 +10,7 @@
 
 ![Google Search results for Brussels with the restored Maps tab highlighted](screenshot.png)
 
-ReMaps tucks a Maps tab back into the familiar row with All, Images, News, and the rest. Search for a café, a station, or a whole city — tap Maps and Google Maps opens for that query.
+ReMaps tucks a Maps tab back into the familiar row with All, Images, News, and the rest. Search for a café, a station, or a whole city — tap Maps, or the knowledge-panel map, and Google Maps opens for that query.
 
 This extension is not affiliated with or endorsed by Google. ReMaps was formerly called Maps button; see the [changelog](CHANGELOG.md).
 
@@ -20,7 +20,7 @@ In **March 2024**, Google changed Search for people across the **European Econom
 
 A little map preview might still appear on the results page. That preview no longer opens Google Maps, and the one-click Maps tab is gone from the row.
 
-**ReMaps** brings that familiar shortcut back, locally in your browser.
+**ReMaps** brings the Maps tab back and makes the knowledge-panel map open Google Maps again, locally in your browser.
 
 ## 🧩 Install
 
@@ -54,7 +54,7 @@ On those pages, ReMaps only reads the search query so it can build the Maps link
 
 ## ⚠️ Limitations
 
-- ReMaps only adds the Maps tab. Embedded map previews on the results page stay unclickable.
+- ReMaps restores the Maps tab and click-through on the knowledge-panel map. Other map previews, such as the small place thumbnail, are unchanged.
 - There is nothing to configure.
 - Safari and iOS are not supported.
 - Chrome on Android does not support extensions.

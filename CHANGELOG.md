@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 — 2027-01-01
+
+- Makes the knowledge-panel map on Google Search open Google Maps for the current query, matching the pre-DMA click-through.
+- Leaves maps that already link to Google Maps unchanged, and keeps expand, zoom, and Terms usable.
+- Leaves the small place thumbnail, address-search map, and local-results map unchanged until those layouts can be detected without Google class names.
+
 ## 1.0.2 — 2026-12-31
 
 - Puts the Maps tab back in its usual place, right after All, even when Google shows AI Mode first.

@@ -1,11 +1,20 @@
 'use strict';
 
+// ReMaps puts Google Search back the way it looked before the DMA: a Maps tab
+// after All, and a knowledge-panel map that opens Google Maps for the current
+// query. Structure: find the tab row, keep one cloned tab in place, then overlay
+// each disabled map with a real link. Design rules: no Google CSS class names,
+// no network calls, and no extra permissions. Stay invisible — nothing Google
+// did not already show.
+//
 // Document-wide observation runs only while the tab row is missing.
 // Once the row is in the page, observation is limited to that navigation
 // and its ancestors (childList only above the row) so a redraw can put
 // the tab back without watching every Google result update.
+// Maps sit outside that row, so a separate document observer watches for them.
 
 const TAB_ID = 'maps-button-tab';
+const MAP_LINK_CLASS = 'maps-button-map-link';
 
 const LABELS = {
   en: 'Maps',
@@ -81,6 +90,9 @@ function labelForLanguage(tag) {
 }
 
 function mapsLabel() {
+  // The first language Google actually specified wins. An unknown hl= value
+  // must not fall through to the page or browser language, or a German UI
+  // could label a requested Arabic search as Karten.
   const fromQuery = labelForLanguage(new URLSearchParams(location.search).get('hl'));
   if (fromQuery) return fromQuery;
   const fromPage = labelForLanguage(document.documentElement.lang);
@@ -402,6 +414,8 @@ function isAllTab(item) {
 
 function allTab(list) {
   const items = itemElements(list);
+  // All is not always named "All". On the All results page the current chip
+  // with a plain /search URL is All, even when Google puts AI Mode first.
   if (pageIsAllResults()) {
     for (const item of items) {
       if (!isCurrent(item) || item.querySelector('[role="list"]') || isOwnNode(item)) continue;
@@ -442,6 +456,7 @@ function listHasOtherMaps(list) {
   for (const anchor of anchorsIn(list)) {
     if (isOwnNode(anchor)) continue;
     if (!isShown(anchor)) continue;
+    // A Maps link tucked into More is not a visible tab, so it must not hide ours.
     if (isInNestedList(list, anchor)) continue;
     if (isMapsHref(anchor.getAttribute('href'))) return true;
   }
@@ -449,6 +464,8 @@ function listHasOtherMaps(list) {
 }
 
 function placeTab(list, tab) {
+  // Google ranks tabs per query, but that ranking is not visible in the DOM.
+  // A fixed spot right after All stays predictable across searches.
   const all = allTab(list);
   if (all) {
     if (all.nextElementSibling !== tab) all.after(tab);
@@ -564,6 +581,7 @@ function disconnectScopedObserver() {
 }
 
 function watchDocument() {
+  // The tab row is not in the page yet, so watch the whole document until it appears.
   if (documentObserver) return;
   disconnectScopedObserver();
   documentObserver = new MutationObserver(onDomChanged);
@@ -571,6 +589,7 @@ function watchDocument() {
 }
 
 function watchRow(nav) {
+  // Stop the wide tab search, but keep watching the document for maps.
   disconnectDocumentObserver();
   disconnectScopedObserver();
   scopedNav = nav;
@@ -585,12 +604,197 @@ function watchRow(nav) {
   }
 }
 
+const restoredStyles = new Map();
+let mapObserver = null;
+
+function mapLinks() {
+  return [...document.querySelectorAll('a.' + MAP_LINK_CLASS)];
+}
+
+function isMapLink(el) {
+  return Boolean(el && el.classList && el.classList.contains(MAP_LINK_CLASS));
+}
+
+function rememberStyle(el, property) {
+  let saved = restoredStyles.get(el);
+  if (!saved) {
+    saved = {};
+    restoredStyles.set(el, saved);
+  }
+  if (!(property in saved)) saved[property] = el.style[property];
+}
+
+function setStyle(el, property, value) {
+  rememberStyle(el, property);
+  el.style[property] = value;
+}
+
+function restoreStyles() {
+  for (const [el, saved] of restoredStyles) {
+    if (!el.isConnected) continue;
+    for (const property of Object.keys(saved)) {
+      el.style[property] = saved[property];
+    }
+  }
+  restoredStyles.clear();
+}
+
+function knowledgePanelMaps() {
+  // jsname and the visible "Map" label both change; the Maps Terms URL does not.
+  // TODO: the small place thumbnail (#lu_map), address-search map, and local
+  // 3-pack map were not in the saved pages. Add them only with similarly
+  // stable signals, not Google class names.
+  return [...document.querySelectorAll('[role="region"]')].filter((region) => {
+    return region.querySelector('a[href*="/help/terms_maps"]');
+  });
+}
+
+function mapIsDisabled(region) {
+  const view = region.ownerDocument && region.ownerDocument.defaultView;
+  if (view && typeof view.getComputedStyle === 'function') {
+    if (view.getComputedStyle(region).pointerEvents === 'none') return true;
+  }
+  let node = region;
+  for (let depth = 0; depth < 4 && node; depth += 1) {
+    if (node.style && node.style.pointerEvents === 'none') return true;
+    node = node.parentElement;
+  }
+  return false;
+}
+
+function mapAlreadyLinked(region) {
+  let node = region;
+  for (let depth = 0; depth < 5 && node; depth += 1) {
+    if (node.matches && node.matches('a[href]') && isMapsHref(node.getAttribute('href'))) return true;
+    node = node.parentElement;
+  }
+  // Non-EU pages sometimes wrap the tiles, not the whole region, in a Maps link.
+  for (const anchor of region.querySelectorAll('a[href]')) {
+    if (isMapLink(anchor)) continue;
+    if (isMapsHref(anchor.getAttribute('href'))) return true;
+  }
+  return false;
+}
+
+function mapControlRoot(region) {
+  // Zoom sits beside the region; expand and collapse sit one or two levels higher.
+  let node = region.parentElement;
+  let root = node;
+  for (let depth = 0; depth < 4 && node; depth += 1) {
+    root = node;
+    node = node.parentElement;
+  }
+  return root;
+}
+
+function freeMapControls(region) {
+  // The overlay sits on the tiles. Terms, expand, collapse, and zoom must stay
+  // above it, and they inherit pointer-events:none from the disabled wrapper.
+  const terms = region.querySelector('a[href*="/help/terms_maps"]');
+  if (terms) {
+    setStyle(terms, 'pointerEvents', 'auto');
+    setStyle(terms, 'position', 'relative');
+    setStyle(terms, 'zIndex', '1001');
+  }
+  const root = mapControlRoot(region);
+  if (!root) return;
+  for (const button of root.querySelectorAll('[role="button"]')) {
+    if (region.contains(button) || isMapLink(button)) continue;
+    // z-index only lifts positioned boxes, and the overlay otherwise paints
+    // over the zoom cluster that sits on top of the map.
+    let node = button;
+    while (node && node !== root && !node.contains(region)) {
+      setStyle(node, 'pointerEvents', 'auto');
+      const view = node.ownerDocument && node.ownerDocument.defaultView;
+      if (view && view.getComputedStyle(node).position === 'static') {
+        setStyle(node, 'position', 'relative');
+      }
+      setStyle(node, 'zIndex', '1001');
+      node = node.parentElement;
+    }
+  }
+}
+
+function ensureMapLink(region, query) {
+  const view = region.ownerDocument && region.ownerDocument.defaultView;
+  if (view && view.getComputedStyle(region).position === 'static') {
+    setStyle(region, 'position', 'relative');
+  }
+
+  let link = region.querySelector(':scope > a.' + MAP_LINK_CLASS);
+  if (!link) {
+    link = document.createElement('a');
+    link.className = MAP_LINK_CLASS;
+    region.appendChild(link);
+  }
+
+  const href = mapsHref(query);
+  const label = mapsLabel();
+  if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+  if (link.getAttribute('aria-label') !== label) link.setAttribute('aria-label', label);
+  link.style.position = 'absolute';
+  link.style.inset = '0';
+  link.style.zIndex = '1000';
+  link.style.pointerEvents = 'auto';
+  link.style.cursor = 'pointer';
+  if (link.textContent !== '') link.textContent = '';
+  freeMapControls(region);
+  return link;
+}
+
+function removeMapLinks() {
+  for (const link of mapLinks()) link.remove();
+  restoreStyles();
+}
+
+function syncMaps() {
+  const query = currentQuery();
+  if (location.pathname !== '/search' || !query) {
+    removeMapLinks();
+    return;
+  }
+
+  restoreStyles();
+  const wanted = new Set();
+  for (const region of knowledgePanelMaps()) {
+    if (!mapIsDisabled(region) || mapAlreadyLinked(region)) continue;
+    wanted.add(ensureMapLink(region, query));
+  }
+  for (const link of mapLinks()) {
+    if (!wanted.has(link)) link.remove();
+  }
+}
+
+function mapsOutOfDate() {
+  const links = mapLinks();
+  const query = currentQuery();
+  if (location.pathname !== '/search' || !query) return links.length > 0;
+
+  const disabled = knowledgePanelMaps().filter((region) => {
+    return mapIsDisabled(region) && !mapAlreadyLinked(region);
+  });
+  if (disabled.length !== links.length) return true;
+  const href = mapsHref(query);
+  const label = mapsLabel();
+  return links.some((link) => {
+    return link.getAttribute('href') !== href || link.getAttribute('aria-label') !== label;
+  });
+}
+
+function watchMaps() {
+  if (mapObserver) return;
+  mapObserver = new MutationObserver(onDomChanged);
+  mapObserver.observe(document.documentElement, { childList: true, subtree: true });
+}
+
 let updating = false;
 
 function onDomChanged() {
   if (updating) return;
   updating = true;
   try {
+    syncMaps();
+
     const own = document.getElementById(TAB_ID);
     if (location.pathname !== '/search') {
       if (own) own.remove();
@@ -664,9 +868,13 @@ function tabOutOfDate() {
   return anchor.getAttribute('href') !== mapsHref(query) || anchor.getAttribute('aria-label') !== mapsLabel();
 }
 
+function pageOutOfDate() {
+  return tabOutOfDate() || mapsOutOfDate();
+}
+
 function onUrlChanged() {
   const href = currentHref();
-  if (href === lastSeenHref && !tabOutOfDate()) return;
+  if (href === lastSeenHref && !pageOutOfDate()) return;
   onDomChanged();
   lastSeenHref = currentHref();
 }
@@ -679,9 +887,12 @@ function onPopState() {
 function watchUrl() {
   lastSeenHref = currentHref();
   window.addEventListener('popstate', onPopState);
+  // Google Search updates the query with history.pushState, which does not
+  // fire popstate. A short poll catches those in-page navigations.
   urlWatchTimer = setInterval(onUrlChanged, 200);
   if (urlWatchTimer && typeof urlWatchTimer.unref === 'function') urlWatchTimer.unref();
 }
 
 watchUrl();
+watchMaps();
 onDomChanged();
