@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a problem with ReMaps on Google Search.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve ReMaps. Please fill in as much detail as you can.
+        Do not include private searches or personal information in screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did ReMaps do instead?
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: For example Firefox 142, Chrome 131, or Edge 131.
+      placeholder: Firefox 142
+    validations:
+      required: true
+  - type: input
+    id: remaps-version
+    attributes:
+      label: ReMaps version
+      description: Shown on the add-on or extension details page.
+      placeholder: 1.0.1
+    validations:
+      required: true
+  - type: input
+    id: google-domain
+    attributes:
+      label: Google domain
+      description: The Google Search domain where the problem happens.
+      placeholder: google.de
+    validations:
+      required: true
+  - type: dropdown
+    id: search-tab
+    attributes:
+      label: Search tab
+      description: Which Google Search tab was open?
+      options:
+        - All
+        - Images
+        - News
+        - Videos
+        - Forums
+        - Short videos
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      description: Search language, page language, or browser language.
+      placeholder: German
+    validations:
+      required: false
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Attach a screenshot of the Google Search tab row if you can. Leave out private searches and personal information.
+      placeholder: Drag a screenshot into this box.
+    validations:
+      required: false
