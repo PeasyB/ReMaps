@@ -115,6 +115,78 @@ async function testMobileNativeMapsPresent() {
   }
 }
 
+async function testMobileNativeMapsStayUntouched() {
+  const cases = [
+    {
+      file: 'mobile-google-no.html',
+      url: 'https://www.google.no/search?q=Oslo&hl=nb',
+      nativeLabel: 'Kart',
+      previousLabel: 'Alle',
+      nextLabel: 'Bilder',
+    },
+    {
+      file: 'mobile-google-de.html',
+      url: 'https://www.google.de/search?q=Berlin&hl=de',
+      nativeLabel: 'Maps',
+      previousLabel: 'News',
+      nextLabel: 'Videos',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const html = loadFixture(testCase.file);
+    const baseline = new JSDOM(html);
+    const before = [...baseline.window.document.querySelectorAll('.kBeHyf a')].find((anchor) => {
+      return anchor.textContent.trim() === testCase.nativeLabel;
+    });
+    const beforeHref = before && before.getAttribute('href');
+    const beforeHtml = before && before.outerHTML;
+    const resultBefore = baseline.window.document.querySelector('#search a[href*="maps.google.com"]');
+    const resultHref = resultBefore && resultBefore.getAttribute('href');
+
+    let thrown = null;
+    let window;
+    try {
+      ({ window } = openPage(html, testCase.url));
+    } catch (error) {
+      thrown = error;
+    }
+    assert(thrown === null, testCase.file + ': loading the mobile layout does not throw');
+    if (!window) continue;
+
+    const { document } = window;
+    const row = document.querySelector('.kBeHyf');
+    const native = row && [...row.querySelectorAll('a')].find((anchor) => {
+      return anchor.textContent.trim() === testCase.nativeLabel;
+    });
+    const result = document.querySelector('#search a[href*="maps.google.com"]');
+
+    assert(mapsTab(document) === null, testCase.file + ': still inserts no duplicate Maps tab');
+    assert(native !== null && native !== undefined, testCase.file + ': keeps Google’s native Maps tab');
+    assert(
+      native && native.getAttribute('href') === beforeHref && native.outerHTML === beforeHtml,
+      testCase.file + ': does not alter Google’s native Maps tab',
+    );
+    assert(
+      native && native.previousElementSibling && native.previousElementSibling.textContent.trim() === testCase.previousLabel,
+      testCase.file + ': leaves the native Maps tab after ' + testCase.previousLabel,
+    );
+    assert(
+      native && native.nextElementSibling && native.nextElementSibling.textContent.trim() === testCase.nextLabel,
+      testCase.file + ': leaves the native Maps tab before ' + testCase.nextLabel,
+    );
+    assert(
+      document.querySelector('[href*="/help/terms_maps"]') === null,
+      testCase.file + ': has no Maps Terms region',
+    );
+    assert(mapLinks(document).length === 0, testCase.file + ': adds no map overlay when no map is disabled');
+    assert(
+      result && result.getAttribute('href') === resultHref && result.closest('a') === result,
+      testCase.file + ': leaves the native Maps search-result link unchanged',
+    );
+  }
+}
+
 async function testMobileInsertWhenMapsMissing() {
   const cases = [
     {
@@ -1399,6 +1471,7 @@ async function testChromeManifest() {
 
 async function main() {
   await testMobileNativeMapsPresent();
+  await testMobileNativeMapsStayUntouched();
   await testMobileInsertWhenMapsMissing();
   await testMobileObserverRestoresTab();
   await testDesktopInsertAndSkipNative();
