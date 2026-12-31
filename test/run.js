@@ -290,8 +290,8 @@ async function testManifestAndroidAndReadme() {
   assert(/Kart/.test(readme), 'README mentions the Norwegian Kart label');
   assert(/Privacy and permissions/.test(readme), 'README has Privacy and permissions');
   assert(
-    /data_collection_permissions/.test(readme) && /none/.test(readme),
-    'README states data_collection_permissions none',
+    /doesn't require data collection/.test(readme) && /collects no data/.test(readme),
+    'README says ReMaps collects no data',
   );
   assert(/Development/.test(readme), 'README tucks contributor steps under Development');
   assert(/about:debugging/.test(readme), 'README documents temporary loading via about:debugging');

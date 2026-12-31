@@ -8,6 +8,14 @@ body:
     attributes:
       value: |
         Thanks for helping improve ReMaps. Please fill in as much detail as you can.
+        Do not include private searches or personal information in screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did ReMaps do instead?
+    validations:
+      required: true
   - type: input
     id: browser
     attributes:
@@ -54,19 +62,12 @@ body:
       description: Search language, page language, or browser language.
       placeholder: German
     validations:
-      required: true
+      required: false
   - type: textarea
     id: screenshot
     attributes:
       label: Screenshot
-      description: Attach a screenshot of the Google Search tab row if you can.
+      description: Attach a screenshot of the Google Search tab row if you can. Leave out private searches and personal information.
       placeholder: Drag a screenshot into this box.
     validations:
       required: false
-  - type: textarea
-    id: what-happened
-    attributes:
-      label: What happened?
-      description: What did you expect, and what did ReMaps do instead?
-    validations:
-      required: true

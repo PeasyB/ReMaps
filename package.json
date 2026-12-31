@@ -4,6 +4,9 @@
   "private": true,
   "description": "Restores the Maps tab on Google Search results.",
   "license": "MIT",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "scripts": {
     "test": "node test/run.js",
     "build": "node scripts/build.js"

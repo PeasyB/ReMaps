@@ -6,9 +6,7 @@
 
 **The Maps tab, back on Google Search.** One click, the same query, the same tab.
 
-[![Firefox Add-ons](https://img.shields.io/amo/v/remaps)](https://addons.mozilla.org/firefox/addon/remaps/)
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/fnjhpbhlfdacabdanmiolpocblgaeiab)](https://chromewebstore.google.com/detail/remaps/fnjhpbhlfdacabdanmiolpocblgaeiab)
-[![CI](https://github.com/PeasyB/ReMaps/actions/workflows/ci.yml/badge.svg)](https://github.com/PeasyB/ReMaps/actions/workflows/ci.yml)
+[![Firefox Add-ons](https://img.shields.io/amo/v/remaps)](https://addons.mozilla.org/firefox/addon/remaps/) [![Chrome Web Store](https://img.shields.io/chrome-web-store/v/fnjhpbhlfdacabdanmiolpocblgaeiab)](https://chromewebstore.google.com/detail/remaps/fnjhpbhlfdacabdanmiolpocblgaeiab) [![CI](https://github.com/PeasyB/ReMaps/actions/workflows/ci.yml/badge.svg)](https://github.com/PeasyB/ReMaps/actions/workflows/ci.yml)
 
 ![Google Search results for Brussels with the restored Maps tab highlighted](screenshot.png)
 
@@ -28,7 +26,7 @@ A little map preview might still appear on the results page. That preview no lon
 
 ### Firefox
 
-Install ReMaps from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/remaps/).
+Install ReMaps from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/remaps/). The same link works on Firefox for Android 142 or later.
 
 ### Chrome and Chromium browsers
 
@@ -52,7 +50,7 @@ ReMaps runs on Google Search at `google.com` and these 31 European domains: `goo
 
 When you install ReMaps, the browser may show a long **Access your data for www.google.…** list. That happens because ReMaps runs on Google Search result pages on the supported domains.
 
-On those pages, ReMaps only reads the search query so it can build the Maps link. It collects no data. The Firefox manifest declares `data_collection_permissions` as `none`.
+On those pages, ReMaps only reads the search query so it can build the Maps link. It collects no data. Firefox shows this as “doesn't require data collection”.
 
 ## ⚠️ Limitations
 
@@ -64,7 +62,7 @@ On those pages, ReMaps only reads the search query so it can build the Maps link
 ## 🛟 Troubleshooting & support
 
 - Reload Google tabs that were already open before you installed or updated ReMaps.
-- Check that the extension is allowed to run on Google.
+- Check that ReMaps is allowed to run on Google. In Firefox, open `about:addons`, open the ReMaps page, and look under Permissions. In Chrome, open `chrome://extensions`, click Details for ReMaps, and check Site access.
 - ReMaps does not add a tab if Google already shows Maps.
 - A Google layout change can temporarily break the tab.
 - Report problems on [GitHub Issues](https://github.com/PeasyB/ReMaps/issues).
@@ -72,7 +70,7 @@ On those pages, ReMaps only reads the search query so it can build the Maps link
 
 ## 🛠️ Development
 
-Node.js and the `zip` command are required.
+Node.js 22.22.2 or later and the `zip` command are required. Node.js 24.15.0 or later, and Node.js 26 or later, also work.
 
 ```bash
 npm ci
