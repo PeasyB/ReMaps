@@ -36,7 +36,7 @@ Install ReMaps from the [Chrome Web Store](https://chromewebstore.google.com/det
 
 - Desktop Firefox 142 or later, and Firefox for Android 142 or later.
 - Desktop Chrome, Edge, Brave, Vivaldi, and other Chromium browsers.
-- The tab label follows the search language, then the Google Search page language, then the browser language. ReMaps uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian, `Karten` for German, and `Cartes` for French. Other languages fall back to `Maps`.
+- The tab label follows the search language, then the Google Search page language, then the browser language. ReMaps uses Google’s localized Maps name across 30+ European languages, including `Kart` for Norwegian, `Karten` for German, and `Cartes` for French. The first language specified determines the label; if ReMaps doesn't translate it, the tab is labeled `Maps`.
 - If Google already shows a Maps tab, ReMaps stays out of the way.
 
 <details>

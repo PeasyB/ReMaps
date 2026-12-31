@@ -61,19 +61,31 @@ const BEHAVIOR_ATTRIBUTES = new Set([
 let documentObserver = null;
 let scopedObserver = null;
 let scopedNav = null;
+let lastSeenHref = '';
+let urlWatchTimer = null;
 
 function primaryLanguage(tag) {
   if (!tag) return '';
   return String(tag).toLowerCase().split('-')[0];
 }
 
+function specifiedLanguage(tag) {
+  if (tag == null) return '';
+  return String(tag).trim();
+}
+
+function labelForLanguage(tag) {
+  const language = specifiedLanguage(tag);
+  if (!language) return null;
+  return LABELS[primaryLanguage(language)] || 'Maps';
+}
+
 function mapsLabel() {
-  const hl = new URLSearchParams(location.search).get('hl');
-  const fromQuery = LABELS[primaryLanguage(hl)];
+  const fromQuery = labelForLanguage(new URLSearchParams(location.search).get('hl'));
   if (fromQuery) return fromQuery;
-  const fromPage = LABELS[primaryLanguage(document.documentElement.lang)];
+  const fromPage = labelForLanguage(document.documentElement.lang);
   if (fromPage) return fromPage;
-  const fromBrowser = LABELS[primaryLanguage(navigator.language)];
+  const fromBrowser = labelForLanguage(navigator.language);
   if (fromBrowser) return fromBrowser;
   return 'Maps';
 }
@@ -176,6 +188,22 @@ function nestedListBetween(root, node) {
 function isModeHref(href) {
   const url = parseHref(href);
   return Boolean(url && url.pathname === '/search' && (url.searchParams.has('udm') || url.searchParams.has('tbm')));
+}
+
+function isAiModeHref(href) {
+  const url = parseHref(href);
+  if (!url || url.pathname !== '/search') return false;
+  if (url.searchParams.get('udm') === '50') return true;
+  return url.searchParams.has('aep');
+}
+
+function isPlainAllHref(href) {
+  return isSearchHref(href) && !isModeHref(href) && !isAiModeHref(href);
+}
+
+function pageIsAllResults() {
+  const params = new URLSearchParams(location.search);
+  return !params.has('udm') && !params.has('tbm');
 }
 
 function modeLinkCount(root) {
@@ -295,14 +323,7 @@ function isTabList(list) {
 }
 
 function navigationRoots() {
-  const roots = [];
-  const seen = new Set();
-  for (const nav of document.querySelectorAll('nav, [role="navigation"]')) {
-    if (seen.has(nav)) continue;
-    seen.add(nav);
-    roots.push(nav);
-  }
-  return roots;
+  return [...document.querySelectorAll('nav, [role="navigation"]')];
 }
 
 function tabListIn(nav, classic) {
@@ -364,12 +385,77 @@ function isStableTabPlacement(tab) {
   return true;
 }
 
+function itemSearchHref(item) {
+  const anchor = searchAnchor(item) || (item.matches('a[href]') ? item : null);
+  return anchor ? anchor.getAttribute('href') : null;
+}
+
+function isAllTab(item) {
+  if (!item || isOwnNode(item)) return false;
+  if (item.querySelector('[role="list"]')) return false;
+  const href = itemSearchHref(item);
+  if (href) return isPlainAllHref(href);
+  if (modeLinkCount(item) > 0) return false;
+  if (isCurrent(item)) return true;
+  return !item.querySelector('a[href]') && item.textContent.trim() !== '';
+}
+
+function allTab(list) {
+  const items = itemElements(list);
+  if (pageIsAllResults()) {
+    for (const item of items) {
+      if (!isCurrent(item) || item.querySelector('[role="list"]') || isOwnNode(item)) continue;
+      const href = itemSearchHref(item);
+      if (!href || isPlainAllHref(href)) return item;
+    }
+  }
+
+  const plain = [];
+  for (const item of items) {
+    if (item.querySelector('[role="list"]') || isOwnNode(item)) continue;
+    const href = itemSearchHref(item);
+    if (href && isPlainAllHref(href)) plain.push(item);
+  }
+  if (plain.length === 1) return plain[0];
+  const currentPlain = plain.find((item) => isCurrent(item));
+  if (currentPlain) return currentPlain;
+
+  for (const item of items) {
+    if (isAllTab(item) && isCurrent(item)) return item;
+  }
+  for (const item of items) {
+    if (isAllTab(item)) return item;
+  }
+  return null;
+}
+
+function isInNestedList(list, node) {
+  let el = node.parentElement;
+  while (el && el !== list) {
+    if (el.getAttribute('role') === 'list') return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
 function listHasOtherMaps(list) {
-  for (const anchor of list.querySelectorAll('a[href]')) {
+  for (const anchor of anchorsIn(list)) {
     if (isOwnNode(anchor)) continue;
+    if (!isShown(anchor)) continue;
+    if (isInNestedList(list, anchor)) continue;
     if (isMapsHref(anchor.getAttribute('href'))) return true;
   }
   return false;
+}
+
+function placeTab(list, tab) {
+  const all = allTab(list);
+  if (all) {
+    if (all.nextElementSibling !== tab) all.after(tab);
+    return;
+  }
+  const items = itemElements(list);
+  if (items[0] && items[0].nextElementSibling !== tab) items[0].after(tab);
 }
 
 function stripBehavior(root) {
@@ -392,10 +478,12 @@ function setVisibleLabel(anchor, label) {
     return el.childElementCount === 0 && el.textContent.trim() !== '';
   });
   if (leaves.length === 0) {
-    anchor.textContent = label;
+    if (anchor.textContent !== label) anchor.textContent = label;
     return;
   }
-  for (const leaf of leaves) leaf.textContent = label;
+  for (const leaf of leaves) {
+    if (leaf.textContent !== label) leaf.textContent = label;
+  }
 }
 
 function searchAnchor(item) {
@@ -409,23 +497,41 @@ function primaryAnchor(root) {
   return anchors.find((anchor) => isSearchHref(anchor.getAttribute('href'))) || anchors[0] || null;
 }
 
-function applyLink(tab, query) {
+function syncLink(tab, query) {
   const anchor = primaryAnchor(tab);
   if (!anchor) return false;
 
   const label = mapsLabel();
-  anchor.setAttribute('href', mapsHref(query));
-  anchor.removeAttribute('target');
+  const href = mapsHref(query);
+  if (anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
+  if (anchor.hasAttribute('target')) anchor.removeAttribute('target');
   setVisibleLabel(anchor, label);
-  anchor.setAttribute('aria-label', label);
+  if (anchor.getAttribute('aria-label') !== label) anchor.setAttribute('aria-label', label);
   for (const el of tab.querySelectorAll('[aria-label]')) {
-    el.setAttribute('aria-label', label);
+    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
   }
-  if (anchor.hasAttribute('title')) anchor.setAttribute('title', label);
+  if (anchor.hasAttribute('title') && anchor.getAttribute('title') !== label) {
+    anchor.setAttribute('title', label);
+  }
+  return true;
+}
+
+function refreshTabBeforeNavigation() {
+  const tab = document.getElementById(TAB_ID);
+  const query = currentQuery();
+  if (!tab || !query || location.pathname !== '/search') return;
+  syncLink(tab, query);
+}
+
+function applyLink(tab, query) {
+  if (!syncLink(tab, query)) return false;
 
   tab.addEventListener('click', (event) => {
+    refreshTabBeforeNavigation();
     event.stopPropagation();
   }, true);
+  tab.addEventListener('auxclick', refreshTabBeforeNavigation, true);
+  tab.addEventListener('contextmenu', refreshTabBeforeNavigation, true);
 
   return true;
 }
@@ -440,7 +546,8 @@ function insertTab(list, query) {
   stripBehavior(tab);
   tab.id = TAB_ID;
   if (!applyLink(tab, query)) return false;
-  items[0].after(tab);
+  list.appendChild(tab);
+  placeTab(list, tab);
   return true;
 }
 
@@ -468,7 +575,7 @@ function watchRow(nav) {
   disconnectScopedObserver();
   scopedNav = nav;
   scopedObserver = new MutationObserver(onDomChanged);
-  scopedObserver.observe(nav, { childList: true, subtree: true });
+  scopedObserver.observe(nav, { childList: true, subtree: true, attributes: true });
 
   let parent = nav.parentElement;
   while (parent && parent !== document.documentElement) {
@@ -485,20 +592,27 @@ function onDomChanged() {
   updating = true;
   try {
     const own = document.getElementById(TAB_ID);
+    if (location.pathname !== '/search') {
+      if (own) own.remove();
+      return;
+    }
+
     if (own && isStableTabPlacement(own)) {
       const placed = own.parentElement;
       const nav = placed.closest('nav, [role="navigation"]') || placed;
       if (documentObserver || scopedNav !== nav) watchRow(nav);
 
       const query = currentQuery();
-      if (!query) return;
+      if (!query) {
+        own.remove();
+        return;
+      }
       if (listHasOtherMaps(placed)) {
         own.remove();
         return;
       }
-      const anchor = primaryAnchor(own);
-      const href = mapsHref(query);
-      if (anchor && anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
+      syncLink(own, query);
+      placeTab(placed, own);
       return;
     }
 
@@ -512,7 +626,10 @@ function onDomChanged() {
     if (documentObserver || scopedNav !== nav) watchRow(nav);
 
     const query = currentQuery();
-    if (!query) return;
+    if (!query) {
+      if (own) own.remove();
+      return;
+    }
 
     if (listHasOtherMaps(list)) {
       if (own) own.remove();
@@ -520,9 +637,8 @@ function onDomChanged() {
     }
 
     if (own && list.contains(own)) {
-      const anchor = primaryAnchor(own);
-      const href = mapsHref(query);
-      if (anchor && anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
+      syncLink(own, query);
+      placeTab(list, own);
       return;
     }
 
@@ -533,4 +649,39 @@ function onDomChanged() {
   }
 }
 
+function currentHref() {
+  return location.href;
+}
+
+function tabOutOfDate() {
+  const own = document.getElementById(TAB_ID);
+  if (location.pathname !== '/search') return Boolean(own);
+  const query = currentQuery();
+  if (!query) return Boolean(own);
+  if (!own) return true;
+  const anchor = primaryAnchor(own);
+  if (!anchor) return true;
+  return anchor.getAttribute('href') !== mapsHref(query) || anchor.getAttribute('aria-label') !== mapsLabel();
+}
+
+function onUrlChanged() {
+  const href = currentHref();
+  if (href === lastSeenHref && !tabOutOfDate()) return;
+  onDomChanged();
+  lastSeenHref = currentHref();
+}
+
+function onPopState() {
+  onDomChanged();
+  lastSeenHref = currentHref();
+}
+
+function watchUrl() {
+  lastSeenHref = currentHref();
+  window.addEventListener('popstate', onPopState);
+  urlWatchTimer = setInterval(onUrlChanged, 200);
+  if (urlWatchTimer && typeof urlWatchTimer.unref === 'function') urlWatchTimer.unref();
+}
+
+watchUrl();
 onDomChanged();

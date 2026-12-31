@@ -25,12 +25,20 @@ function loadFixture(name) {
   return fs.readFileSync(path.join(FIXTURES, name), 'utf8');
 }
 
-function openPage(html, url) {
+function openPage(html, url, options) {
   const dom = new JSDOM(html, {
     url,
     pretendToBeVisual: true,
     runScripts: 'outside-only',
   });
+  if (options && options.language) {
+    Object.defineProperty(dom.window.navigator, 'language', {
+      configurable: true,
+      get() {
+        return options.language;
+      },
+    });
+  }
   dom.window.eval(CONTENT);
   return dom;
 }
@@ -288,6 +296,10 @@ async function testManifestAndroidAndReadme() {
   );
   assert(/Compatibility and languages/.test(readme), 'README has Compatibility and languages');
   assert(/Kart/.test(readme), 'README mentions the Norwegian Kart label');
+  assert(
+    readme.includes('The first language specified determines the label; if ReMaps doesn\'t translate it, the tab is labeled `Maps`.'),
+    'README states that the first specified language determines the label',
+  );
   assert(/Privacy and permissions/.test(readme), 'README has Privacy and permissions');
   assert(
     /doesn't require data collection/.test(readme) && /collects no data/.test(readme),
@@ -451,6 +463,600 @@ async function testGoogleBeTimingKeepsTabInRow() {
   }
 }
 
+function visibleRowLabels(row) {
+  return [...row.children]
+    .filter((el) => el.nodeType === 1)
+    .map((el) => el.textContent.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+function itemLabel(item) {
+  return item ? item.textContent.replace(/\s+/g, ' ').trim() : '';
+}
+
+async function testUnsupportedLanguageFallsBackToMaps() {
+  const html = loadFixture('desktop-google-de.html').replace('lang="de"', 'lang="ar"');
+  const { window } = openPage(
+    html,
+    'https://www.google.de/search?q=Berlin&hl=ar',
+    { language: 'nb-NO' },
+  );
+  const tab = mapsTab(window.document);
+  const anchor = tabAnchor(tab);
+  assert(tab !== null, 'unsupported hl=ar still inserts a Maps tab');
+  assert(
+    anchor && anchor.textContent.trim() === 'Maps',
+    'explicit unsupported hl=ar uses Maps instead of the page or browser language',
+  );
+  assert(
+    anchor && anchor.getAttribute('aria-label') === 'Maps',
+    'unsupported hl=ar sets the Maps aria-label',
+  );
+}
+
+async function testUnsupportedPageLanguageFallsBackToMaps() {
+  const html = loadFixture('desktop-google-de.html').replace('lang="de"', 'lang="ar"');
+  const { window } = openPage(
+    html,
+    'https://www.google.de/search?q=Berlin',
+    { language: 'nb-NO' },
+  );
+  const anchor = tabAnchor(mapsTab(window.document));
+  assert(
+    anchor && anchor.textContent.trim() === 'Maps',
+    'unsupported page language uses Maps instead of the browser language',
+  );
+}
+
+async function testSupportedLanguageStillWins() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+    { language: 'nb-NO' },
+  );
+  const anchor = tabAnchor(mapsTab(window.document));
+  assert(
+    anchor && anchor.textContent.trim() === 'Karten',
+    'supported hl=de still uses Karten even when the browser is Norwegian',
+  );
+}
+
+async function testAiModeFirstPlacesMapsAfterAll() {
+  for (const testCase of GOOGLE_BE_CASES) {
+    const { window } = openPage(loadFixture(testCase.file), testCase.url);
+    const { document } = window;
+    const row = realTabRow(document);
+    const tab = mapsTab(document);
+    const labels = row ? visibleRowLabels(row) : [];
+    const allIndex = labels.findIndex((label) => label === 'All' || label.startsWith('All '));
+    const mapsIndex = labels.findIndex((label) => label === 'Maps' || label.startsWith('Maps '));
+    const imagesIndex = labels.findIndex((label) => label === 'Images' || label.startsWith('Images '));
+    const aiIndex = labels.findIndex((label) => label === 'AI Mode' || label.startsWith('AI Mode '));
+
+    assert(aiIndex === 0, testCase.page + ': fixture tab row starts with AI Mode');
+    assert(
+      tab && row && tab.parentElement === row,
+      testCase.page + ': Maps tab stays in the AI Mode-first row',
+    );
+    assert(
+      allIndex !== -1 && mapsIndex === allIndex + 1,
+      testCase.page + ': inserts Maps immediately after All',
+    );
+    assert(
+      imagesIndex === mapsIndex + 1,
+      testCase.page + ': keeps Images immediately after Maps',
+    );
+    assert(
+      tab && itemLabel(tab.previousElementSibling).startsWith('All'),
+      testCase.page + ': previous sibling of Maps is All',
+    );
+  }
+}
+
+async function testAllLikePlacementWithoutEnglishText() {
+  const html = loadFixture('desktop-google-de.html').replace(
+    '<div role="listitem">\n        <a class="LatpMc nPDzT T3FoJb" href="/search?q=Berlin&amp;hl=de" aria-current="page"><span>Alle</span></a>\n      </div>',
+    '<div role="listitem">\n        <a class="LatpMc nPDzT" href="/search?q=Berlin&amp;hl=de&amp;udm=50"><span>KI-Modus</span></a>\n      </div>\n      <div role="listitem">\n        <a class="LatpMc nPDzT T3FoJb" href="/search?q=Berlin&amp;hl=de" aria-current="page"><span>Alle</span></a>\n      </div>',
+  );
+  const { window } = openPage(html, 'https://www.google.de/search?q=Berlin&hl=de');
+  const tab = mapsTab(window.document);
+  const previous = tab && tab.previousElementSibling;
+  assert(tab !== null, 'German AI-Mode-first row inserts a Maps tab');
+  assert(
+    previous && previous.textContent.trim() === 'Alle',
+    'identifies Alle without English All text and inserts Maps after it',
+  );
+}
+
+async function testPlacementFallsBackWhenAllMissing() {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<body>
+  <div id="hdtb" role="navigation">
+    <div role="list">
+      <div role="listitem">
+        <a href="/search?q=Berlin&amp;udm=2" aria-current="page"><span>Images</span></a>
+      </div>
+      <div role="listitem">
+        <a href="/search?q=Berlin&amp;tbm=nws"><span>News</span></a>
+      </div>
+      <div role="listitem">
+        <a href="/search?q=Berlin&amp;udm=7"><span>Videos</span></a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+  const { window } = openPage(html, 'https://www.google.com/search?q=Berlin&udm=2');
+  const tab = mapsTab(window.document);
+  const firstItem = window.document.querySelector('[role="listitem"]');
+  assert(tab !== null, 'inserts a Maps tab when All cannot be identified');
+  assert(
+    tab && firstItem && firstItem.nextElementSibling === tab,
+    'falls back to inserting after the first tab when All is missing',
+  );
+}
+
+async function testWithoutAiModeKeepsAllMapsImages() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const list = window.document.querySelector('[role="list"]');
+  const labels = list ? visibleRowLabels(list) : [];
+  assert(
+    labels[0] === 'Alle' && labels[1] === 'Karten' && labels[2] === 'Bilder',
+    'without AI Mode the order stays Alle, Karten, Bilder',
+  );
+}
+
+function moreMenuWithHiddenMaps(html) {
+  return html.replace(
+    '<span class="R1QWuf">Web</span>',
+    '<span class="R1QWuf">Web</span></div></a></div></div></div></div></div><div class="bsmXxe" role="none"><div role="listitem"><a class="C6AK7c" href="https://maps.google.com/maps?q=Brussels"><div class="mXwfNd"><span class="R1QWuf">Maps</span>',
+  );
+}
+
+async function testHiddenMoreMenuMapsDoesNotSuppressTab() {
+  const html = moreMenuWithHiddenMaps(loadFixture('desktop-google-be-all.html'));
+  assert(
+    /maps\.google\.com\/maps\?q=Brussels/.test(html),
+    'hidden More-menu fixture includes a native Maps link',
+  );
+  const { window } = openPage(html, 'https://www.google.be/search?q=Brussels&hl=en');
+  const { document } = window;
+  const tab = mapsTab(document);
+  const row = realTabRow(document);
+  const more = moreMenuList(row);
+  assert(tab !== null, 'a Maps link inside the collapsed More menu does not suppress the visible tab');
+  assert(
+    tab && row && tab.parentElement === row,
+    'visible Maps tab is still inserted in the real row when More contains Maps',
+  );
+  assert(
+    more && more.querySelector('a[href*="maps.google.com"]'),
+    'collapsed More menu still contains the native Maps link',
+  );
+}
+
+async function testHiddenDirectMapsDoesNotSuppressTab() {
+  const html = loadFixture('desktop-google-de.html').replace(
+    '</div>\n  </div>\n  <div role="navigation" aria-label="Seitennavigation">',
+    '<div role="listitem" style="display:none"><a href="https://maps.google.de/maps?q=Berlin"><span>Karten</span></a></div>\n    </div>\n  </div>\n  <div role="navigation" aria-label="Seitennavigation">',
+  );
+  const { window } = openPage(html, 'https://www.google.de/search?q=Berlin&hl=de');
+  assert(
+    mapsTab(window.document) !== null,
+    'a hidden native Maps tab does not suppress the visible ReMaps tab',
+  );
+}
+
+async function testVisibleDirectNativeMapsStillSkipsInsert() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de-native-maps.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  assert(
+    mapsTab(window.document) === null,
+    'a visible direct native Maps tab still suppresses ReMaps',
+  );
+}
+
+async function testInPageNavigationRefreshesLabelAndRemovesStaleTab() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  const tab = mapsTab(document);
+  assert(tab !== null, 'in-page navigation setup inserted a tab');
+
+  window.history.replaceState({}, '', 'https://www.google.de/search?q=Hamburg&hl=nb');
+  try {
+    await waitFor(document, () => {
+      const current = tabAnchor(mapsTab(document));
+      return current
+        && current.getAttribute('href') === 'https://www.google.com/maps/search/?api=1&query=Hamburg'
+        && current.textContent.trim() === 'Kart'
+        && current.getAttribute('aria-label') === 'Kart';
+    }, 1000);
+    const anchor = tabAnchor(mapsTab(document));
+    assert(
+      anchor && anchor.getAttribute('href') === 'https://www.google.com/maps/search/?api=1&query=Hamburg',
+      'in-page query change updates the Maps href',
+    );
+    assert(
+      anchor && anchor.textContent.trim() === 'Kart',
+      'in-page language change refreshes the visible Maps label',
+    );
+    assert(
+      anchor && anchor.getAttribute('aria-label') === 'Kart',
+      'in-page language change refreshes the Maps aria-label',
+    );
+  } catch {
+    const anchor = tabAnchor(mapsTab(document));
+    assert(false, 'in-page query change updates the Maps href');
+    assert(
+      anchor && anchor.textContent.trim() === 'Kart',
+      'in-page language change refreshes the visible Maps label',
+    );
+    assert(
+      anchor && anchor.getAttribute('aria-label') === 'Kart',
+      'in-page language change refreshes the Maps aria-label',
+    );
+  }
+
+  window.history.replaceState({}, '', 'https://www.google.de/search?hl=nb');
+  try {
+    await waitFor(document, () => mapsTab(document) === null, 1000);
+    assert(true, 'removing the query removes the stale Maps tab');
+  } catch {
+    assert(false, 'removing the query removes the stale Maps tab');
+  }
+}
+
+async function testDomChangesIgnoredOffSearchPath() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapsTab(document) !== null, 'pathname guard setup inserted a tab');
+  window.history.replaceState({}, '', 'https://www.google.de/maps?q=Berlin&hl=de');
+  try {
+    await waitFor(document, () => mapsTab(document) === null, 1000);
+    assert(true, 'leaving /search removes the Maps tab');
+  } catch {
+    assert(false, 'leaving /search removes the Maps tab');
+  }
+
+  const tab = mapsTab(document);
+  if (tab) tab.remove();
+  document.body.appendChild(document.createComment('off-search-restore'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(
+    mapsTab(document) === null,
+    'onDomChanged does not restore the Maps tab when location.pathname is not /search',
+  );
+}
+
+function mapsHrefFor(query) {
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
+}
+
+function tabState(document) {
+  const tab = mapsTab(document);
+  const anchor = tabAnchor(tab);
+  return {
+    tab,
+    anchor,
+    href: anchor ? anchor.getAttribute('href') : null,
+    label: anchor ? anchor.textContent.trim() : null,
+    aria: anchor ? anchor.getAttribute('aria-label') : null,
+    count: document.querySelectorAll('#maps-button-tab').length,
+  };
+}
+
+async function testUrlOnlyNavigationAndHistory() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Paris&hl=fr',
+  );
+  const { document } = window;
+  assert(tabState(document).label === 'Cartes', 'URL-only navigation setup uses the French Cartes label');
+
+  window.history.pushState({}, '', 'https://www.google.de/search?q=Stavanger&hl=de');
+  try {
+    await waitFor(document, () => {
+      const state = tabState(document);
+      return state.href === mapsHrefFor('Stavanger') && state.label === 'Karten' && state.aria === 'Karten';
+    }, 1500);
+    const state = tabState(document);
+    assert(state.href === mapsHrefFor('Stavanger'), 'pushState without a DOM change updates the Maps href');
+    assert(state.label === 'Karten' && state.aria === 'Karten', 'pushState without a DOM change updates the Maps label');
+  } catch {
+    const state = tabState(document);
+    assert(false, 'pushState without a DOM change updates the Maps href');
+    assert(state.label === 'Karten' && state.aria === 'Karten', 'pushState without a DOM change updates the Maps label');
+  }
+
+  const clicked = tabState(document);
+  if (clicked.anchor) {
+    const stopNav = (event) => event.preventDefault();
+    clicked.anchor.addEventListener('click', stopNav);
+    clicked.anchor.addEventListener('auxclick', stopNav);
+    clicked.anchor.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    clicked.anchor.dispatchEvent(new window.MouseEvent('auxclick', { bubbles: true, cancelable: true }));
+    clicked.anchor.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  }
+  assert(
+    tabState(document).href === mapsHrefFor('Stavanger'),
+    'clicking the Maps tab keeps the href for the current query',
+  );
+
+  window.history.back();
+  try {
+    await waitFor(document, () => {
+      const state = tabState(document);
+      return window.location.search.includes('q=Paris')
+        && state.href === mapsHrefFor('Paris')
+        && state.label === 'Cartes';
+    }, 1500);
+    assert(true, 'Back restores the previous Maps href and label');
+  } catch {
+    assert(false, 'Back restores the previous Maps href and label');
+  }
+
+  window.history.forward();
+  try {
+    await waitFor(document, () => {
+      const state = tabState(document);
+      return window.location.search.includes('q=Stavanger')
+        && state.href === mapsHrefFor('Stavanger')
+        && state.label === 'Karten';
+    }, 1500);
+    assert(true, 'Forward restores the later Maps href and label');
+  } catch {
+    assert(false, 'Forward restores the later Maps href and label');
+  }
+}
+
+async function testQueryAndPathRestoreWithoutDomChange() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapsTab(document) !== null, 'query restore setup inserted a tab');
+
+  window.history.pushState({}, '', 'https://www.google.de/search?hl=de');
+  try {
+    await waitFor(document, () => mapsTab(document) === null, 1500);
+    assert(true, 'removing q without a DOM change removes the Maps tab');
+  } catch {
+    assert(false, 'removing q without a DOM change removes the Maps tab');
+  }
+
+  window.history.pushState({}, '', 'https://www.google.de/search?q=Hamburg&hl=de');
+  try {
+    await waitFor(document, () => {
+      const state = tabState(document);
+      return state.tab && state.href === mapsHrefFor('Hamburg') && state.count === 1;
+    }, 1500);
+    assert(true, 'restoring q without a DOM change puts the Maps tab back');
+  } catch {
+    assert(false, 'restoring q without a DOM change puts the Maps tab back');
+  }
+
+  window.history.pushState({}, '', 'https://www.google.de/maps?q=Hamburg&hl=de');
+  try {
+    await waitFor(document, () => mapsTab(document) === null, 1500);
+    assert(true, 'leaving /search without a DOM change removes the Maps tab');
+  } catch {
+    assert(false, 'leaving /search without a DOM change removes the Maps tab');
+  }
+
+  window.history.pushState({}, '', 'https://www.google.de/search?q=Hamburg&hl=de');
+  try {
+    await waitFor(document, () => mapsTab(document) !== null && tabState(document).count === 1, 1500);
+    assert(true, 'returning to /search restores exactly one Maps tab');
+  } catch {
+    assert(false, 'returning to /search restores exactly one Maps tab');
+  }
+}
+
+async function testWholeRowReplacementKeepsOneTab() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  const nav = document.getElementById('hdtb');
+  assert(mapsTab(document) !== null, 'row replacement setup inserted a tab');
+  nav.innerHTML = '<div role="list">'
+    + '<div role="listitem"><a href="/search?q=Berlin&amp;hl=de" aria-current="page"><span>Alle</span></a></div>'
+    + '<div role="listitem"><a href="/search?q=Berlin&amp;hl=de&amp;udm=2"><span>Bilder</span></a></div>'
+    + '<div role="listitem"><a href="/search?q=Berlin&amp;hl=de&amp;tbm=nws"><span>News</span></a></div>'
+    + '</div>';
+  try {
+    await waitFor(document, () => {
+      const tab = mapsTab(document);
+      return tab && tab.parentElement === nav.querySelector('[role="list"]')
+        && document.querySelectorAll('#maps-button-tab').length === 1;
+    }, 1500);
+    assert(document.querySelectorAll('#maps-button-tab').length === 1, 'replacing the whole tab row leaves exactly one Maps tab');
+    assert(
+      mapsTab(document) && mapsTab(document).previousElementSibling
+        && mapsTab(document).previousElementSibling.textContent.trim() === 'Alle',
+      'replacing the whole tab row puts Maps back after Alle',
+    );
+  } catch {
+    assert(document.querySelectorAll('#maps-button-tab').length === 1, 'replacing the whole tab row leaves exactly one Maps tab');
+    assert(false, 'replacing the whole tab row puts Maps back after Alle');
+  }
+}
+
+function verticalRowHtml(options) {
+  const allLabel = options.allLabel;
+  const imagesLabel = options.imagesLabel;
+  const ai = options.aiMode
+    ? '<div role="listitem"><a href="/search?q=' + options.query + '&amp;hl=' + options.hl + '&amp;aep=1"><span>' + options.aiLabel + '</span></a></div>'
+    : '';
+  const allCurrent = options.vertical === 'all';
+  const allHref = allCurrent
+    ? ''
+    : ' href="/search?q=' + options.query + '&amp;hl=' + options.hl + '"';
+  const imagesCurrent = options.vertical === 'images' ? ' aria-current="page"' : '';
+  const allCurrentAttr = allCurrent ? ' aria-current="page"' : '';
+  return '<!DOCTYPE html><html lang="' + options.hl + '"><body>'
+    + '<div role="navigation"><div role="list">'
+    + ai
+    + '<div role="listitem"><a' + allHref + allCurrentAttr + '><span>' + allLabel + '</span></a></div>'
+    + '<div role="listitem"><a href="/search?q=' + options.query + '&amp;hl=' + options.hl + '&amp;udm=2"' + imagesCurrent + '><span>' + imagesLabel + '</span></a></div>'
+    + '<div role="listitem"><a href="/search?q=' + options.query + '&amp;hl=' + options.hl + '&amp;tbm=nws"><span>News</span></a></div>'
+    + '</div></div></body></html>';
+}
+
+async function testLocalizedAllPlacement() {
+  const cases = [
+    { hl: 'nb', allLabel: 'Alle', imagesLabel: 'Bilder', mapsLabel: 'Kart', aiLabel: 'AI-modus', query: 'Oslo', host: 'www.google.no' },
+    { hl: 'de', allLabel: 'Alle', imagesLabel: 'Bilder', mapsLabel: 'Karten', aiLabel: 'KI-Modus', query: 'Berlin', host: 'www.google.de' },
+    { hl: 'fr', allLabel: 'Tous', imagesLabel: 'Images', mapsLabel: 'Cartes', aiLabel: 'Mode IA', query: 'Paris', host: 'www.google.fr' },
+  ];
+  for (const testCase of cases) {
+    for (const vertical of ['all', 'images']) {
+      const html = verticalRowHtml({ ...testCase, vertical, aiMode: true });
+      const url = 'https://' + testCase.host + '/search?q=' + testCase.query + '&hl=' + testCase.hl
+        + (vertical === 'images' ? '&udm=2' : '');
+      const { window } = openPage(html, url);
+      const tab = mapsTab(window.document);
+      const previous = tab && tab.previousElementSibling;
+      assert(tab !== null, testCase.hl + ' ' + vertical + ': inserts a Maps tab on an AI-Mode-first row');
+      assert(
+        previous && previous.textContent.trim() === testCase.allLabel,
+        testCase.hl + ' ' + vertical + ': places Maps after ' + testCase.allLabel,
+      );
+      assert(
+        tabAnchor(tab) && tabAnchor(tab).textContent.trim() === testCase.mapsLabel,
+        testCase.hl + ' ' + vertical + ': uses the ' + testCase.mapsLabel + ' label',
+      );
+    }
+  }
+}
+
+async function testMobileAiModeFirstPlacement() {
+  const html = stripNativeMaps(loadFixture('mobile-google-de.html'), 'Maps').replace(
+    '<span class="JItdwb">Alle</span>',
+    '<a class="YyZoAe" href="https://www.google.de/search?q=Berlin&amp;hl=de&amp;aep=1">KI-Modus</a><span class="JItdwb">Alle</span>',
+  );
+  const { window } = openPage(html, 'https://www.google.de/search?q=Berlin&hl=de');
+  const tab = mapsTab(window.document);
+  const previous = tab && tab.previousElementSibling;
+  assert(tab !== null, 'mobile AI-Mode-first row inserts a Maps tab');
+  assert(
+    previous && previous.textContent.trim() === 'Alle',
+    'mobile AI-Mode-first row places Maps after Alle',
+  );
+}
+
+async function testDirectNativeMapsLinkIsDetected() {
+  const html = `<!DOCTYPE html>
+<html lang="de">
+<body>
+  <div id="hdtb" role="navigation">
+    <div role="list">
+      <div role="listitem">
+        <a href="/search?q=Berlin&amp;hl=de" aria-current="page"><span>Alle</span></a>
+      </div>
+      <a href="https://maps.google.de/maps?q=Berlin"><span>Karten</span></a>
+      <div role="listitem">
+        <a href="/search?q=Berlin&amp;hl=de&amp;udm=2"><span>Bilder</span></a>
+      </div>
+      <div role="listitem">
+        <a href="/search?q=Berlin&amp;hl=de&amp;tbm=nws"><span>News</span></a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+  const { window } = openPage(html, 'https://www.google.de/search?q=Berlin&hl=de');
+  assert(
+    mapsTab(window.document) === null,
+    'a visible native Maps link placed directly in the list suppresses ReMaps',
+  );
+}
+
+async function testHiddenMoreMapsAddedAfterInsert() {
+  const { window } = openPage(
+    loadFixture('desktop-google-be-all.html'),
+    'https://www.google.be/search?q=Brussels&hl=en',
+  );
+  const { document } = window;
+  const row = realTabRow(document);
+  const more = moreMenuList(row);
+  assert(mapsTab(document) !== null, 'More-menu Maps setup inserted a tab');
+  if (more) {
+    more.insertAdjacentHTML(
+      'beforeend',
+      '<div role="listitem"><a href="https://maps.google.com/maps?q=Brussels"><span>Maps</span></a></div>',
+    );
+  }
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(
+    mapsTab(document) !== null && document.querySelectorAll('#maps-button-tab').length === 1,
+    'adding a hidden Maps link to More after insertion keeps the visible tab',
+  );
+}
+
+async function testVisibleNativeMapsAppearingLater() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  const list = document.querySelector('[role="list"]');
+  assert(mapsTab(document) !== null, 'late native Maps setup inserted a tab');
+  list.insertAdjacentHTML(
+    'beforeend',
+    '<div role="listitem"><a href="https://maps.google.de/maps?q=Berlin"><span>Karten</span></a></div>',
+  );
+  try {
+    await waitFor(document, () => mapsTab(document) === null, 1500);
+    assert(true, 'a visible native Maps tab appearing later removes the ReMaps tab');
+  } catch {
+    assert(false, 'a visible native Maps tab appearing later removes the ReMaps tab');
+  }
+}
+
+async function testRepositionsWhenRowIsReordered() {
+  const html = loadFixture('desktop-google-de.html').replace(
+    '<div role="listitem">\n        <a class="LatpMc nPDzT T3FoJb" href="/search?q=Berlin&amp;hl=de" aria-current="page"><span>Alle</span></a>\n      </div>',
+    '<div role="listitem">\n        <a class="LatpMc nPDzT" href="/search?q=Berlin&amp;hl=de&amp;udm=50"><span>KI-Modus</span></a>\n      </div>\n      <div role="listitem">\n        <a class="LatpMc nPDzT T3FoJb" href="/search?q=Berlin&amp;hl=de" aria-current="page"><span>Alle</span></a>\n      </div>',
+  );
+  const { window } = openPage(html, 'https://www.google.de/search?q=Berlin&hl=de');
+  const { document } = window;
+  const list = document.querySelector('[role="list"]');
+  const tab = mapsTab(document);
+  assert(tab !== null, 'reorder setup inserted a tab');
+  if (tab && list) list.insertBefore(tab, list.firstElementChild);
+  try {
+    await waitFor(document, () => {
+      const current = mapsTab(document);
+      return current && current.previousElementSibling
+        && current.previousElementSibling.textContent.trim() === 'Alle';
+    }, 1500);
+    assert(true, 'reorders the Maps tab back to immediately after Alle');
+  } catch {
+    assert(false, 'reorders the Maps tab back to immediately after Alle');
+  }
+}
+
+async function testChangelog102() {
+  const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
+  assert(/^## 1\.0\.2\b/m.test(changelog), 'CHANGELOG has a 1.0.2 entry');
+  assert(/2026-12-30/.test(changelog), 'CHANGELOG dates the 1.0.2 entry');
+}
+
 async function testChromeManifest() {
   const firefox = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
   const chrome = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.chrome.json'), 'utf8'));
@@ -469,6 +1075,24 @@ async function testChromeManifest() {
     'Chrome manifest version looks like a dotted version number',
   );
   assert(chrome.version === firefox.version, 'Chrome manifest version matches the Firefox manifest');
+  assert(firefox.version === '1.0.2', 'Firefox manifest version is 1.0.2');
+  assert(chrome.version === '1.0.2', 'Chrome manifest version is 1.0.2');
+  assert(
+    firefox.homepage_url === 'https://github.com/PeasyB/ReMaps',
+    'Firefox manifest homepage_url is the GitHub repository',
+  );
+  assert(
+    chrome.homepage_url === 'https://github.com/PeasyB/ReMaps',
+    'Chrome manifest homepage_url is the GitHub repository',
+  );
+  assert(
+    !Object.prototype.hasOwnProperty.call(firefox, 'permissions'),
+    'Firefox manifest still requests no extra permissions',
+  );
+  assert(
+    !Object.prototype.hasOwnProperty.call(chrome, 'permissions'),
+    'Chrome manifest still requests no extra permissions',
+  );
   assert(
     JSON.stringify(chromeScripts && chromeScripts.matches) === JSON.stringify(firefoxScripts && firefoxScripts.matches),
     'Chrome manifest content_scripts matches equal the Firefox manifest',
@@ -518,10 +1142,32 @@ async function main() {
   await testManifestAndroidAndReadme();
   await testGoogleBeVerticalPlacement();
   await testGoogleBeTimingKeepsTabInRow();
+  await testUnsupportedLanguageFallsBackToMaps();
+  await testUnsupportedPageLanguageFallsBackToMaps();
+  await testSupportedLanguageStillWins();
+  await testAiModeFirstPlacesMapsAfterAll();
+  await testAllLikePlacementWithoutEnglishText();
+  await testPlacementFallsBackWhenAllMissing();
+  await testWithoutAiModeKeepsAllMapsImages();
+  await testHiddenMoreMenuMapsDoesNotSuppressTab();
+  await testHiddenDirectMapsDoesNotSuppressTab();
+  await testVisibleDirectNativeMapsStillSkipsInsert();
+  await testInPageNavigationRefreshesLabelAndRemovesStaleTab();
+  await testDomChangesIgnoredOffSearchPath();
+  await testUrlOnlyNavigationAndHistory();
+  await testQueryAndPathRestoreWithoutDomChange();
+  await testWholeRowReplacementKeepsOneTab();
+  await testLocalizedAllPlacement();
+  await testMobileAiModeFirstPlacement();
+  await testDirectNativeMapsLinkIsDetected();
+  await testHiddenMoreMapsAddedAfterInsert();
+  await testVisibleNativeMapsAppearingLater();
+  await testRepositionsWhenRowIsReordered();
   await testChromeManifest();
+  await testChangelog102();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
-  if (failed) process.exit(1);
+  process.exit(failed ? 1 : 0);
 }
 
 main().catch((error) => {
