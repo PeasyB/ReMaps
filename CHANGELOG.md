@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.2 — 2026-12-30
+## 1.0.2 — 2026-12-31
 
 - Puts the Maps tab back in its usual place, right after All, even when Google shows AI Mode first.
 - Uses the Maps label for a search language ReMaps does not translate, instead of switching to the page or browser language.
