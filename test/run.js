@@ -301,9 +301,10 @@ async function testManifestAndroidAndReadme() {
   assert(/npm run build/.test(readme), 'README documents the build command');
   assert(/chrome:\/\/extensions/.test(readme), 'README documents loading unpacked in chrome://extensions');
   assert(
-    readme.includes('TODO-CWS-URL') || /\[Chrome Web Store\]\(https:\/\/chromewebstore\.google\.com\//.test(readme),
-    'README has a Chrome Web Store install link or a TODO-CWS-URL placeholder',
+    /\[Chrome Web Store\]\(https:\/\/chromewebstore\.google\.com\/detail\/remaps\/fnjhpbhlfdacabdanmiolpocblgaeiab\)/.test(readme),
+    'README has the live Chrome Web Store install link',
   );
+  assert(!readme.includes('TODO-CWS-URL'), 'README no longer has a TODO-CWS-URL placeholder');
   assert(/Chrome on Android/.test(readme), 'README notes that Chrome on Android does not support extensions');
   assert(/License/.test(readme), 'README has a License section');
   assert(readme.includes('[LICENSE](LICENSE)'), 'README links to the MIT LICENSE file');

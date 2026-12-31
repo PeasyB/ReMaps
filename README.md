@@ -7,6 +7,7 @@
 **The Maps tab, back on Google Search.** One click, the same query, the same tab.
 
 [![Firefox Add-ons](https://img.shields.io/amo/v/remaps)](https://addons.mozilla.org/firefox/addon/remaps/)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/fnjhpbhlfdacabdanmiolpocblgaeiab)](https://chromewebstore.google.com/detail/remaps/fnjhpbhlfdacabdanmiolpocblgaeiab)
 [![CI](https://github.com/PeasyB/ReMaps/actions/workflows/ci.yml/badge.svg)](https://github.com/PeasyB/ReMaps/actions/workflows/ci.yml)
 
 ![Google Search results for Brussels with the restored Maps tab highlighted](screenshot.png)
@@ -31,9 +32,7 @@ Install ReMaps from [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/a
 
 ### Chrome and Chromium browsers
 
-Install ReMaps from the [Chrome Web Store](TODO-CWS-URL).
-
-`TODO-CWS-URL` is a placeholder. Replace it with the live listing after the extension is published on the Chrome Web Store.
+Install ReMaps from the [Chrome Web Store](https://chromewebstore.google.com/detail/remaps/fnjhpbhlfdacabdanmiolpocblgaeiab).
 
 ## 🌍 Compatibility and languages
 
