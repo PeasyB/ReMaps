@@ -805,12 +805,15 @@ function mapAlreadyLinked(region) {
 
 function collapsedPreviewButton(region) {
   // Mobile knowledge-panel maps hide the interactive region and show a preview
-  // button instead. That preview sits beside the region and carries aria-expanded.
+  // button instead. On first load that preview has no aria-expanded yet; it is
+  // the nearby button that holds the map image. After the first expand, Google
+  // may add aria-expanded, and the same button is still the preview.
   let ancestor = region.parentElement;
   for (let depth = 0; depth < 5 && ancestor; depth += 1) {
-    for (const button of ancestor.querySelectorAll('[role="button"][aria-expanded]')) {
+    for (const button of ancestor.querySelectorAll('[role="button"]')) {
       if (button === region || region.contains(button) || button.contains(region)) continue;
-      return button;
+      if (button.getAttribute('aria-expanded') != null) return button;
+      if (button.querySelector('img')) return button;
     }
     ancestor = ancestor.parentElement;
   }
@@ -947,11 +950,20 @@ function isDecorativeMapIcon(button) {
 }
 
 function freeControl(button, link) {
-  // Decorative expand icons are pointer-events:none so the click reaches the
-  // real preview button. Forcing them clickable swallows the expand tap.
-  if (isDecorativeMapIcon(button)) return;
-  setStyle(button, 'pointerEvents', 'auto');
   const view = button.ownerDocument && button.ownerDocument.defaultView;
+  // Decorative expand icons are pointer-events:none so the click reaches the
+  // overlay. Keep them click-through, and stack them above the preview so the
+  // raised preview cannot paint over the chevron after collapse.
+  if (isDecorativeMapIcon(button)) {
+    if (view && view.getComputedStyle(button).position === 'static') {
+      setStyle(button, 'position', 'relative');
+    }
+    setStyle(button, 'zIndex', '1004');
+    return;
+  }
+  // The collapsed preview is the overlay host. Raising it covers the expand icon.
+  if (link && link.parentElement === button) return;
+  setStyle(button, 'pointerEvents', 'auto');
   if (view && view.getComputedStyle(button).position === 'static') {
     setStyle(button, 'position', 'relative');
   }

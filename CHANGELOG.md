@@ -10,7 +10,7 @@
 - Steps aside while that map is expanded so it can be panned and zoomed, then puts the Maps link back when the map is collapsed.
 - Keeps restored map stacking inside the map so search suggestions stay above the map.
 - Leaves maps that already link to Google Maps unchanged.
-- Makes the mobile knowledge-panel map open Google Maps while collapsed, keeps its expand icon working, and steps aside while that map is expanded.
+- Makes the mobile knowledge-panel map open Google Maps from the first collapsed render, keeps the expand icon visible after collapse, and steps aside while that map is expanded.
 - Makes the place-panel collage map tile open Google Maps for the search, without changing the photo tiles or the collage layout.
 
 ## 1.0.2 — 2026-12-31

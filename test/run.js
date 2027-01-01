@@ -1522,7 +1522,6 @@ async function testOsloMobileExpandedMapGetsNativeInteractionBack() {
   assert(mapLinks(document).length === 1, 'Oslo mobile expanded-map setup starts with a Maps link');
 
   preview.style.display = 'none';
-  preview.setAttribute('aria-expanded', 'true');
   collapse.style.display = 'block';
   map.style.visibility = 'visible';
   try {
@@ -1533,7 +1532,6 @@ async function testOsloMobileExpandedMapGetsNativeInteractionBack() {
   }
 
   preview.style.display = 'block';
-  preview.setAttribute('aria-expanded', 'false');
   collapse.style.display = 'none';
   map.style.visibility = 'hidden';
   try {
@@ -1541,6 +1539,69 @@ async function testOsloMobileExpandedMapGetsNativeInteractionBack() {
     assert(true, 'collapsing the Oslo mobile map puts the Maps link back');
   } catch {
     assert(false, 'collapsing the Oslo mobile map puts the Maps link back');
+  }
+}
+
+function osloMobileIconStaysVisible(document, window) {
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const icon = document.getElementById('oslo-mobile-expand-icon');
+  const link = preview && preview.querySelector(':scope > a.maps-button-map-link');
+  if (!preview || !icon || !link) return false;
+  if (icon.style.display === 'none' || icon.hidden) return false;
+  if (window.getComputedStyle(icon).visibility === 'hidden') return false;
+  if (window.getComputedStyle(icon).display === 'none') return false;
+  const previewZ = Number(preview.style.zIndex) || 0;
+  const iconZ = Number(icon.style.zIndex) || 0;
+  const linkZ = Number(link.style.zIndex) || 0;
+  // A raised preview or overlay paints over the decorative expand icon.
+  return iconZ > previewZ && iconZ > linkZ;
+}
+
+async function testOsloMobileExpandIconSurvivesRepeatedCycles() {
+  const { window } = openPage(
+    loadFixture('mobile-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const collapse = document.querySelector('[aria-label="Skjul kartet"]');
+  const map = document.getElementById('oslo-mobile-map');
+  const icon = document.getElementById('oslo-mobile-expand-icon');
+  assert(mapLinks(document).length === 1, 'Oslo mobile cycle setup starts with a Maps link on first load');
+  assert(osloMobileIconStaysVisible(document, window), 'Oslo mobile expand icon stays visible on first load');
+  assert(
+    icon && icon.style.pointerEvents !== 'auto' && window.getComputedStyle(icon).pointerEvents === 'none',
+    'Oslo mobile expand icon stays click-through on first load',
+  );
+
+  for (let cycle = 1; cycle <= 3; cycle += 1) {
+    preview.style.display = 'none';
+    collapse.style.display = 'block';
+    map.style.visibility = 'visible';
+    try {
+      await waitFor(document, () => mapLinks(document).length === 0, 1500);
+      assert(true, 'Oslo mobile expand cycle ' + cycle + ' removes the Maps overlay');
+    } catch {
+      assert(false, 'Oslo mobile expand cycle ' + cycle + ' removes the Maps overlay');
+    }
+
+    preview.style.display = 'block';
+    collapse.style.display = 'none';
+    map.style.visibility = 'hidden';
+    try {
+      await waitFor(document, () => mapLinks(document).length === 1, 1500);
+      assert(true, 'Oslo mobile collapse cycle ' + cycle + ' puts the Maps link back');
+    } catch {
+      assert(false, 'Oslo mobile collapse cycle ' + cycle + ' puts the Maps link back');
+    }
+    assert(
+      osloMobileIconStaysVisible(document, window),
+      'Oslo mobile expand icon stays visible after collapse cycle ' + cycle,
+    );
+    assert(
+      icon && window.getComputedStyle(icon).pointerEvents === 'none',
+      'Oslo mobile expand icon stays click-through after collapse cycle ' + cycle,
+    );
   }
 }
 
@@ -1872,6 +1933,7 @@ async function main() {
   await testPlacePanelCollageMapTileOpensMaps();
   await testOsloMobileCollapsedMapOpensMapsAndKeepsExpand();
   await testOsloMobileExpandedMapGetsNativeInteractionBack();
+  await testOsloMobileExpandIconSurvivesRepeatedCycles();
   await testMobileLocalMapGetsLinkAndKeepsExpand();
   await testLiveLocalMapsOpenMapsAndKeepExpand();
   await testCollapsedMapGestureDoesNotReachRegion();
