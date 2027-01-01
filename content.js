@@ -696,6 +696,16 @@ function mapThumbIsStandalone(thumb) {
     if (sibling.matches && sibling.matches('button, img')) return false;
     if (sibling.querySelector && sibling.querySelector('button, img')) return false;
   }
+  // On the saved place panel the map anchor is alone in its parent. The photo
+  // tiles sit a few levels up, in the same collage. Leave that map tile alone.
+  let ancestor = parent;
+  for (let depth = 0; depth < 5 && ancestor; depth += 1) {
+    if (ancestor.querySelector && ancestor.querySelector('button')) return false;
+    for (const img of ancestor.querySelectorAll('img')) {
+      if (img !== thumb && !thumb.contains(img) && !img.closest('[id="lu_map"]')) return false;
+    }
+    ancestor = ancestor.parentElement;
+  }
   return true;
 }
 
@@ -765,10 +775,52 @@ function boxesOverlap(a, b) {
   );
 }
 
+function branchIsMapSurface(branch, region) {
+  // Desktop local and address maps put Terms inside the tile layer. That layer
+  // is a transformed box covering the map, not a small attribution corner.
+  if (!branch || branch === region) return false;
+  if (branch.querySelector && branch.querySelector('[style*="transform"]')) return true;
+  if (typeof branch.getBoundingClientRect !== 'function' || typeof region.getBoundingClientRect !== 'function') {
+    return false;
+  }
+  const outer = region.getBoundingClientRect();
+  const inner = branch.getBoundingClientRect();
+  if (outer.width < 1 || outer.height < 1 || inner.width < 1 || inner.height < 1) return false;
+  return inner.width >= outer.width * 0.8 && inner.height >= outer.height * 0.8;
+}
+
+function passMapClicksThrough(branch, terms) {
+  // The raised tile layer would otherwise sit above the overlay and keep
+  // Google's expand-on-click. Let map-body clicks fall through to the link,
+  // and keep the Terms link itself clickable.
+  setStyle(branch, 'pointerEvents', 'none');
+  for (const el of branch.querySelectorAll('*')) {
+    if (el === terms || terms.contains(el)) setStyle(el, 'pointerEvents', 'auto');
+    else setStyle(el, 'pointerEvents', 'none');
+  }
+}
+
+function isolateMapStack(region) {
+  // z-index on the overlay and controls must stay inside the map. Without a
+  // local stacking context those values paint above the search-suggestions popup.
+  let root = region.parentElement || region;
+  const host = root.parentElement;
+  if (host) {
+    for (const child of host.children) {
+      if (child !== root && child.getAttribute('role') === 'button') {
+        root = host;
+        break;
+      }
+    }
+  }
+  setStyle(root, 'isolation', 'isolate');
+}
+
 function freeMapControls(region, link) {
   // Terms sits inside the region, under the overlay. Newer Google maps also
   // put expand inside the region. Raising the tile layer for Terms would hide
   // that button, so the controls themselves are stacked above both.
+  isolateMapStack(region);
   const terms = region.querySelector && region.querySelector('a[href*="/help/terms_maps"]');
   if (terms) {
     setStyle(terms, 'pointerEvents', 'auto');
@@ -780,6 +832,7 @@ function freeMapControls(region, link) {
         setStyle(branch, 'position', 'relative');
       }
       setStyle(branch, 'zIndex', '1002');
+      if (branchIsMapSurface(branch, region)) passMapClicksThrough(branch, terms);
     }
   }
 

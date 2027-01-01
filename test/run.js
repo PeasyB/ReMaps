@@ -1502,6 +1502,47 @@ async function testLiveLocalMapsOpenMapsAndKeepExpand() {
       expand && window.getComputedStyle(expand).pointerEvents !== 'none',
       testCase.file + ': expand stays clickable',
     );
+    const tile = document.querySelector('[data-map-tile]');
+    const terms = document.querySelector('a[href*="/help/terms_maps"]');
+    if (tile) {
+      assert(
+        window.getComputedStyle(tile).pointerEvents === 'none',
+        testCase.file + ': map tiles let clicks reach the Maps link',
+      );
+      assert(
+        terms && window.getComputedStyle(terms).pointerEvents !== 'none',
+        testCase.file + ': Terms stays clickable above the map tiles',
+      );
+    }
+  }
+}
+
+async function testMapStackingStaysInsideMap() {
+  const cases = [
+    ['desktop-map-oslo.html', 'https://www.google.no/search?q=Oslo&hl=nb'],
+    ['desktop-local-map-pizza.html', 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no'],
+    ['desktop-address-map-algard.html', 'https://www.google.com/search?q=Opstadveien+1+%C3%85lg%C3%A5rd&hl=no'],
+    ['mobile-local-map-pizza-live.html', 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no'],
+  ];
+  for (const [file, url] of cases) {
+    const { window } = openPage(loadFixture(file), url);
+    const { document } = window;
+    const raised = [...document.querySelectorAll('[style*="z-index"]')].filter((el) => {
+      const z = Number(el.style.zIndex);
+      return z >= 1000 && z <= 1003;
+    });
+    assert(raised.length > 0, file + ': map restore raises overlay or control stacking');
+    assert(
+      raised.every((el) => {
+        let node = el.parentElement;
+        while (node && node !== document.body && node !== document.documentElement) {
+          if (node.style.isolation === 'isolate') return true;
+          node = node.parentElement;
+        }
+        return false;
+      }),
+      file + ': every raised map z-index stays under an isolated map ancestor',
+    );
   }
 }
 
@@ -1693,6 +1734,7 @@ async function main() {
   await testPlacePanelCollageStaysUntouched();
   await testMobileLocalMapGetsLinkAndKeepsExpand();
   await testLiveLocalMapsOpenMapsAndKeepExpand();
+  await testMapStackingStaysInsideMap();
   await testLinkedExpandableMapIsLeftAlone();
   await testLateMapInsertGetsALink();
 
