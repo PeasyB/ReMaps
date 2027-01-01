@@ -1432,32 +1432,116 @@ async function testLocalLuMapGetsLinkWhenAnchorHasNoHref() {
   );
 }
 
-async function testPlacePanelCollageStaysUntouched() {
+async function testPlacePanelCollageMapTileOpensMaps() {
   const { window } = openPage(
     loadFixture('desktop-kongeparken-collage.html'),
     'https://www.google.com/search?q=kongeparken&hl=no',
   );
   const { document } = window;
   const collage = document.getElementById('collage');
-  const before = collage && collage.outerHTML;
   const mapAnchor = document.getElementById('collage-map');
   const photo = document.getElementById('collage-photo');
+  const photoButton = photo && photo.closest('button');
   const outside = document.getElementById('collage-outside');
-  assert(Boolean(collage && mapAnchor && photo && outside), 'collage fixture keeps the photo and map tiles');
-  assert(mapLinks(document).length === 0, 'the place-panel collage gets no Maps overlay');
-  assert(!mapAnchor.hasAttribute('href'), 'the collage map tile keeps its original anchor');
+  const mapTile = document.getElementById('collage-map-tile');
+  assert(Boolean(collage && mapAnchor && photo && outside && photoButton), 'collage fixture keeps the photo and map tiles');
+  assert(
+    mapAnchor && mapAnchor.getAttribute('href') === mapsHrefFor('kongeparken'),
+    'the collage map tile opens Google Maps for the search',
+  );
+  assert(mapAnchor && mapAnchor.querySelector('[id="lu_map"]') === document.getElementById('lu_map'), 'the collage map tile keeps Google’s own anchor and thumbnail');
   assert(mapAnchor.style.cursor === '' && mapAnchor.style.pointerEvents === '', 'the collage map tile keeps its original styles');
-  assert(photo.isConnected && document.getElementById('lu_map'), 'the collage images stay in the page');
+  assert(photoButton && photoButton.tagName === 'BUTTON' && !photoButton.hasAttribute('href'), 'photo tiles stay photo-viewer buttons');
+  assert(photo.isConnected && mapTile && mapTile.isConnected, 'the collage images stay in the page');
+  assert(
+    [...collage.querySelectorAll('a.maps-button-map-link')].every((link) => link === mapAnchor),
+    'the collage gets no extra Maps overlay',
+  );
 
+  const photoMarkup = photoButton.outerHTML;
   document.body.appendChild(document.createComment('collage-resync'));
   await new Promise((resolve) => setTimeout(resolve, 80));
-  assert(document.getElementById('collage') && document.getElementById('collage').outerHTML === before, 'a later sync leaves the collage markup unchanged');
+  assert(document.getElementById('collage-map') === mapAnchor, 'a later sync keeps the same collage map anchor');
   assert(document.getElementById('collage-photo') && document.getElementById('collage-map-tile'), 'a later sync leaves the collage images in place');
-  assert(mapLinks(document).length === 0, 'a later sync still adds no Maps link to the collage');
+  assert(document.getElementById('collage-photo').closest('button').outerHTML === photoMarkup, 'a later sync leaves the photo tile unchanged');
+  assert(
+    document.getElementById('collage-map').getAttribute('href') === mapsHrefFor('kongeparken'),
+    'a later sync keeps the collage Maps href',
+  );
   assert(
     document.getElementById('collage-outside').getAttribute('href') === 'https://www.google.com/local/place/fid/0x0:0x0/photosphere',
     'the collage street-view link stays unchanged',
   );
+}
+
+async function testOsloMobileCollapsedMapOpensMapsAndKeepsExpand() {
+  const { window } = openPage(
+    loadFixture('mobile-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const region = document.querySelector('[role="region"]');
+  const icon = document.getElementById('oslo-mobile-expand-icon');
+  const hiddenLink = region && region.querySelector(':scope > a.maps-button-map-link');
+  const previewLink = preview && preview.querySelector(':scope > a.maps-button-map-link');
+  assert(Boolean(preview && region && icon), 'Oslo mobile fixture keeps the preview, hidden map, and expand icon');
+  assert(hiddenLink === null, 'Oslo mobile does not put the Maps link on the hidden interactive map');
+  assert(Boolean(previewLink), 'Oslo mobile puts the Maps link on the visible collapsed preview');
+  assert(
+    previewLink && previewLink.getAttribute('href') === mapsHrefFor('Oslo'),
+    'Oslo mobile collapsed preview opens Google Maps for the search',
+  );
+  assert(
+    icon && icon.style.pointerEvents !== 'auto' && window.getComputedStyle(icon).pointerEvents === 'none',
+    'Oslo mobile leaves the decorative expand icon click-through',
+  );
+
+  if (previewLink) {
+    previewLink.addEventListener('click', (event) => event.preventDefault());
+    let previewClicks = 0;
+    preview.addEventListener('click', () => {
+      previewClicks += 1;
+    });
+    previewLink.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert(previewClicks === 0, 'a collapsed Oslo mobile map click does not reach Google’s expand preview');
+  } else {
+    assert(false, 'a collapsed Oslo mobile map click does not reach Google’s expand preview');
+  }
+}
+
+async function testOsloMobileExpandedMapGetsNativeInteractionBack() {
+  const { window } = openPage(
+    loadFixture('mobile-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const collapse = document.querySelector('[aria-label="Skjul kartet"]');
+  const map = document.getElementById('oslo-mobile-map');
+  assert(mapLinks(document).length === 1, 'Oslo mobile expanded-map setup starts with a Maps link');
+
+  preview.style.display = 'none';
+  preview.setAttribute('aria-expanded', 'true');
+  collapse.style.display = 'block';
+  map.style.visibility = 'visible';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'expanding the Oslo mobile map removes the Maps overlay');
+  } catch {
+    assert(false, 'expanding the Oslo mobile map removes the Maps overlay');
+  }
+
+  preview.style.display = 'block';
+  preview.setAttribute('aria-expanded', 'false');
+  collapse.style.display = 'none';
+  map.style.visibility = 'hidden';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 1, 1500);
+    assert(true, 'collapsing the Oslo mobile map puts the Maps link back');
+  } catch {
+    assert(false, 'collapsing the Oslo mobile map puts the Maps link back');
+  }
 }
 
 async function testLiveLocalMapsOpenMapsAndKeepExpand() {
@@ -1785,7 +1869,9 @@ async function main() {
   await testMapStylesStayPutOnRepeatSync();
   await testExpandInsideRegionStaysAboveTiles();
   await testLocalLuMapGetsLinkWhenAnchorHasNoHref();
-  await testPlacePanelCollageStaysUntouched();
+  await testPlacePanelCollageMapTileOpensMaps();
+  await testOsloMobileCollapsedMapOpensMapsAndKeepsExpand();
+  await testOsloMobileExpandedMapGetsNativeInteractionBack();
   await testMobileLocalMapGetsLinkAndKeepsExpand();
   await testLiveLocalMapsOpenMapsAndKeepExpand();
   await testCollapsedMapGestureDoesNotReachRegion();

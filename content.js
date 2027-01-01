@@ -751,6 +751,13 @@ function guardFromMapGesture(el) {
 }
 
 function mapIsExpanded(region) {
+  // Mobile knowledge-panel maps hide the interactive region until expand.
+  // A hidden region is still collapsed, even if an overlay was placed earlier.
+  const preview = collapsedPreviewButton(region);
+  if (preview) {
+    if (!isShown(region)) return false;
+    if (!isShown(preview)) return true;
+  }
   // The collapse control is the stable expanded signal: it is shown only while
   // Google's map is open, and it carries aria-expanded without a class name.
   const wrapper = region.parentElement || region;
@@ -780,7 +787,12 @@ function mapHasExpandControl(region) {
 function mapAlreadyLinked(region) {
   let node = region;
   for (let depth = 0; depth < 5 && node; depth += 1) {
-    if (node.matches && node.matches('a[href]') && isMapsHref(node.getAttribute('href'))) return true;
+    if (
+      node.matches
+      && node.matches('a[href]')
+      && !isMapLink(node)
+      && isMapsHref(node.getAttribute('href'))
+    ) return true;
     node = node.parentElement;
   }
   // Non-EU pages sometimes wrap the tiles, not the whole region, in a Maps link.
@@ -789,6 +801,45 @@ function mapAlreadyLinked(region) {
     if (isMapsHref(anchor.getAttribute('href'))) return true;
   }
   return false;
+}
+
+function collapsedPreviewButton(region) {
+  // Mobile knowledge-panel maps hide the interactive region and show a preview
+  // button instead. That preview sits beside the region and carries aria-expanded.
+  let ancestor = region.parentElement;
+  for (let depth = 0; depth < 5 && ancestor; depth += 1) {
+    for (const button of ancestor.querySelectorAll('[role="button"][aria-expanded]')) {
+      if (button === region || region.contains(button) || button.contains(region)) continue;
+      return button;
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return null;
+}
+
+function decorativeExpandIcon(region) {
+  // The visible expand chevron on that mobile layout is aria-hidden and has no
+  // action of its own. Clicks are meant to fall through to the preview button.
+  const preview = collapsedPreviewButton(region);
+  const host = preview && preview.parentElement;
+  if (!host) return null;
+  for (const button of host.querySelectorAll('[role="button"][aria-hidden="true"]')) {
+    if (!button.getAttribute('aria-label') && !button.getAttribute('jsaction')) return button;
+  }
+  return null;
+}
+
+function mapOverlayHost(region) {
+  const preview = collapsedPreviewButton(region);
+  if (preview && !isShown(region) && isShown(preview)) return preview;
+  return region;
+}
+
+function mapOverlayLink(region) {
+  const preview = collapsedPreviewButton(region);
+  return region.querySelector(':scope > a.' + MAP_LINK_CLASS)
+    || (preview && preview.querySelector(':scope > a.' + MAP_LINK_CLASS))
+    || null;
 }
 
 function boxesOverlap(a, b) {
@@ -886,7 +937,19 @@ function freeMapControls(region, link) {
   }
 }
 
+function isDecorativeMapIcon(button) {
+  return Boolean(
+    button
+    && button.getAttribute('aria-hidden') === 'true'
+    && !button.getAttribute('aria-label')
+    && !button.getAttribute('jsaction'),
+  );
+}
+
 function freeControl(button, link) {
+  // Decorative expand icons are pointer-events:none so the click reaches the
+  // real preview button. Forcing them clickable swallows the expand tap.
+  if (isDecorativeMapIcon(button)) return;
   setStyle(button, 'pointerEvents', 'auto');
   const view = button.ownerDocument && button.ownerDocument.defaultView;
   if (view && view.getComputedStyle(button).position === 'static') {
@@ -908,33 +971,82 @@ function adoptBlankAnchor(anchor, query) {
   return anchor;
 }
 
+function collageMapAnchor(thumb) {
+  // Place-panel collages mix a map tile with photo buttons. The map tile is
+  // Google's href-less anchor around #lu_map. Give that anchor a Maps href
+  // and leave the photo tiles alone.
+  if (mapThumbIsStandalone(thumb) || thumb.closest('button')) return null;
+  const anchor = thumb.closest('a');
+  if (!anchor || anchor.closest('button')) return null;
+  if (anchor.getAttribute('data-maps-button-adopted') === '1') return anchor;
+  const href = anchor.getAttribute('href');
+  if (href == null || href === '') return anchor;
+  return null;
+}
+
+function adoptCollageAnchor(anchor, query) {
+  // Only the href changes. Google's node stays in place, with its own styles.
+  anchor.classList.add(MAP_LINK_CLASS);
+  anchor.setAttribute('data-maps-button-adopted', '1');
+  const href = mapsHref(query);
+  const label = mapsLabel();
+  if (anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
+  if (anchor.getAttribute('aria-label') !== label) anchor.setAttribute('aria-label', label);
+  return anchor;
+}
+
+function keepPreviewExpandIcon(link, region) {
+  if (!link || link.getAttribute('data-maps-button-expand-icon') === '1') return;
+  link.setAttribute('data-maps-button-expand-icon', '1');
+  link.addEventListener('click', (event) => {
+    const preview = collapsedPreviewButton(region);
+    const icon = decorativeExpandIcon(region);
+    if (!preview || !icon || link.parentElement !== preview) return;
+    const box = icon.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) return;
+    if (
+      event.clientX < box.left
+      || event.clientX > box.right
+      || event.clientY < box.top
+      || event.clientY > box.bottom
+    ) return;
+    // The overlay covers the preview, including the decorative expand icon.
+    // A tap on that icon should expand the map, matching the uncovered preview.
+    event.preventDefault();
+    event.stopPropagation();
+    preview.click();
+  });
+}
+
 function ensureMapLink(region, query) {
-  let link = region.querySelector(':scope > a.' + MAP_LINK_CLASS);
+  const host = mapOverlayHost(region);
+  let link = host.querySelector(':scope > a.' + MAP_LINK_CLASS);
   const created = !link;
   if (created) {
-    const view = region.ownerDocument && region.ownerDocument.defaultView;
-    if (view && view.getComputedStyle(region).position === 'static') {
-      setStyle(region, 'position', 'relative');
+    const view = host.ownerDocument && host.ownerDocument.defaultView;
+    if (view && view.getComputedStyle(host).position === 'static') {
+      setStyle(host, 'position', 'relative');
     }
     link = document.createElement('a');
     link.className = MAP_LINK_CLASS;
-    region.appendChild(link);
+    host.appendChild(link);
   }
 
   const href = mapsHref(query);
   const label = mapsLabel();
   if (link.getAttribute('href') !== href) link.setAttribute('href', href);
   if (link.getAttribute('aria-label') !== label) link.setAttribute('aria-label', label);
-  if (created || !styledRegions.has(region)) {
+  if (created || !styledRegions.has(host)) {
     link.style.position = 'absolute';
     link.style.inset = '0';
     link.style.zIndex = '1000';
     link.style.pointerEvents = 'auto';
     link.style.cursor = 'pointer';
     if (link.textContent !== '') link.textContent = '';
-    if (mapHasExpandControl(region)) guardFromMapGesture(link);
+    if (mapHasExpandControl(region) || collapsedPreviewButton(region)) guardFromMapGesture(link);
+    if (host !== region) keepPreviewExpandIcon(link, region);
     freeMapControls(region, link);
-    styledRegions.add(region);
+    styledRegions.add(host);
   }
   return link;
 }
@@ -961,11 +1073,15 @@ function restyleLinkedMaps() {
   restoreStyles();
   for (const link of mapLinks()) {
     if (link.getAttribute('data-maps-button-adopted') === '1') continue;
-    const region = link.parentElement;
+    const host = link.parentElement;
+    if (!host) continue;
+    const region = host.getAttribute('role') === 'region'
+      ? host
+      : (host.parentElement && host.parentElement.querySelector('[role="region"]'));
     if (!region) continue;
-    styledRegions.delete(region);
+    styledRegions.delete(host);
     freeMapControls(region, link);
-    styledRegions.add(region);
+    styledRegions.add(host);
   }
 }
 
@@ -982,13 +1098,18 @@ function syncMaps() {
   const wanted = new Set();
   for (const region of knowledgePanelMaps()) {
     if (mapAlreadyLinked(region)) continue;
-    if (!mapIsDisabled(region) && !mapHasExpandControl(region)) continue;
+    if (!mapIsDisabled(region) && !mapHasExpandControl(region) && !collapsedPreviewButton(region)) continue;
     // An expanded map has to stay Google's own interactive map. Drop the
     // overlay and put pointer events back until the map is collapsed again.
-    if (mapHasExpandControl(region) && mapIsExpanded(region)) continue;
+    if ((mapHasExpandControl(region) || collapsedPreviewButton(region)) && mapIsExpanded(region)) continue;
     wanted.add(ensureMapLink(region, query));
   }
   for (const thumb of staticMapThumbs()) {
+    const collage = collageMapAnchor(thumb);
+    if (collage) {
+      wanted.add(adoptCollageAnchor(collage, query));
+      continue;
+    }
     if (mapAlreadyLinked(thumb) || !mapThumbIsStandalone(thumb)) continue;
     const blank = adoptableMapAnchor(thumb);
     if (!blank && !mapIsDisabled(thumb)) continue;
@@ -1023,8 +1144,8 @@ function mapsOutOfDate() {
   // Expand and collapse often change attributes rather than child nodes.
   // The 200 ms poll notices that and puts the overlay back or takes it away.
   for (const region of knowledgePanelMaps()) {
-    if (!mapHasExpandControl(region) || mapAlreadyLinked(region)) continue;
-    const link = region.querySelector(':scope > a.' + MAP_LINK_CLASS);
+    if ((!mapHasExpandControl(region) && !collapsedPreviewButton(region)) || mapAlreadyLinked(region)) continue;
+    const link = mapOverlayLink(region);
     const expanded = mapIsExpanded(region);
     if (expanded && link) return true;
     if (!expanded && !link) return true;
