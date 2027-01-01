@@ -2,16 +2,10 @@
 
 ## 1.1.0 — 2027-01-01
 
-- Makes the knowledge-panel map on Google Search open Google Maps for the current query, matching the pre-DMA click-through.
-- Keeps expand, zoom, and Terms usable, including newer maps that place expand inside the map region.
-- Makes disabled or unlinked local-results maps, including `lu_map` thumbnails and the mobile local map, open Google Maps for the search.
-- Restores local-results and address maps that stay clickable and expand in place, while leaving Google’s expand control usable.
-- Opens Maps from a collapsed local or address map without also expanding it, and opens Terms without expanding the map.
-- Steps aside while that map is expanded so it can be panned and zoomed, then puts the Maps link back when the map is collapsed.
-- Keeps restored map stacking inside the map so search suggestions stay above the map.
-- Leaves maps that already link to Google Maps unchanged.
-- Makes the mobile knowledge-panel map open Google Maps from the first collapsed render, keeps the expand icon visible after collapse, and steps aside while that map is expanded.
-- Makes the place-panel collage map tile open Google Maps for the search, without changing the photo tiles or the collage layout.
+- Maps in Google Search open Google Maps again.
+- Expandable maps can still be opened, panned, and zoomed.
+- The map no longer covers search suggestions.
+- Place photos stay as Google shows them, and the map beside them opens Google Maps.
 
 ## 1.0.2 — 2026-12-31
 

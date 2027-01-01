@@ -1788,6 +1788,37 @@ async function testMobileLocalMapGetsLinkAndKeepsExpand() {
   );
 }
 
+async function testFooterTermsRegionGetsNoMapLink() {
+  const html = `<!DOCTYPE html><html lang="nb"><body>
+    <div role="region" aria-label="Bunntekst" style="pointer-events:none">
+      <a href="https://www.google.com/intl/no-NO/help/terms_maps/">Vilkår</a>
+      <a href="https://www.google.no/preferences">Innstillinger</a>
+    </div>
+  </body></html>`;
+  const { window } = openPage(html, 'https://www.google.no/search?q=Oslo&hl=nb');
+  assert(
+    mapLinks(window.document).length === 0,
+    'a footer region with a Maps Terms link and Settings gets no map overlay',
+  );
+}
+
+async function testStaleMapOverlayIsRemovedWhenRegionStopsQualifying() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const region = document.querySelector('[role="region"]');
+  assert(mapLinks(document).length === 1, 'stale-overlay setup starts with a Maps link');
+  region.setAttribute('role', 'group');
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'changing the map role from region to group removes the stale overlay');
+  } catch {
+    assert(false, 'changing the map role from region to group removes the stale overlay');
+  }
+}
+
 async function testLateMapInsertGetsALink() {
   const { window } = openPage(
     loadFixture('desktop-google-de.html'),
@@ -1940,6 +1971,8 @@ async function main() {
   await testExpandedMapGetsNativeInteractionBack();
   await testMapStackingStaysInsideMap();
   await testLinkedExpandableMapIsLeftAlone();
+  await testFooterTermsRegionGetsNoMapLink();
+  await testStaleMapOverlayIsRemovedWhenRegionStopsQualifying();
   await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

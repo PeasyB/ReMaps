@@ -1,18 +1,7 @@
 'use strict';
 
-// ReMaps puts Google Search back the way it looked before the DMA: a Maps tab
-// after All, and a knowledge-panel map that opens Google Maps for the current
-// query. Structure: find the tab row, keep one cloned tab in place, then overlay
-// each disabled map with a real link. Design rules: no Google CSS class names,
-// no network calls, and no extra permissions. Stay invisible — nothing Google
-// did not already show.
-//
-// Document-wide observation runs only while the tab row is missing.
-// Once the row is in the page, observation is limited to that navigation
-// and its ancestors (childList only above the row) so a redraw can put
-// the tab back without watching every Google result update.
-// Maps sit outside that row, so a separate document observer watches for them
-// and only runs the cheap map sync.
+// ReMaps restores the Maps tab and the clickable Search maps that the DMA removed.
+// No Google class names, no network calls, no extra permissions, and no visible extras.
 
 const TAB_ID = 'maps-button-tab';
 const MAP_LINK_CLASS = 'maps-button-map-link';
@@ -654,13 +643,30 @@ function restoreStyles() {
   restoredStyles.clear();
 }
 
+function regionHasMapEvidence(region) {
+  // A Terms link alone is not a map. Footers can carry that link beside Settings.
+  if (!region || !region.querySelector) return false;
+  if (region.querySelector('img, canvas, [data-map-tile], [style*="transform"]')) return true;
+  if (mapHasExpandControl(region) || collapsedPreviewButton(region)) return true;
+  // Trimmed fixtures and a late disabled insert can be a Terms-only region.
+  // A disabled footer that also links elsewhere is still not a map.
+  if (!mapIsDisabled(region)) return false;
+  for (const anchor of region.querySelectorAll('a[href]')) {
+    if (isMapLink(anchor)) continue;
+    const href = anchor.getAttribute('href') || '';
+    if (href.indexOf('/help/terms_maps') !== -1) continue;
+    return false;
+  }
+  return true;
+}
+
 function knowledgePanelMaps() {
   // jsname and the visible "Map" label both change; the Maps Terms URL does not.
   const regions = [];
   const seen = new Set();
   for (const terms of document.querySelectorAll('a[href*="/help/terms_maps"]')) {
     const region = terms.closest('[role="region"]');
-    if (!region || seen.has(region)) continue;
+    if (!region || seen.has(region) || !regionHasMapEvidence(region)) continue;
     seen.add(region);
     regions.push(region);
   }
@@ -1097,7 +1103,29 @@ function restyleLinkedMaps() {
   }
 }
 
+function overlayStillQualifies(link) {
+  if (!link || !link.isConnected) return false;
+  if (link.getAttribute('data-maps-button-adopted') === '1') {
+    return Boolean(link.querySelector('[id="lu_map"]'));
+  }
+  const host = link.parentElement;
+  if (!host) return false;
+  const region = host.getAttribute('role') === 'region'
+    ? host
+    : (host.parentElement && host.parentElement.querySelector('[role="region"]'));
+  if (!region || !region.querySelector('a[href*="/help/terms_maps"]')) return false;
+  return regionHasMapEvidence(region);
+}
+
 function syncMaps() {
+  try {
+    syncMapsNow();
+  } catch (error) {
+    // Keep a bad map tree from throwing into the observer or the poll.
+  }
+}
+
+function syncMapsNow() {
   const query = currentQuery();
   if (location.pathname !== '/search' || !query) {
     if (mapLinks().length > 0) removeMapLinks();
@@ -1153,6 +1181,9 @@ function mapsOutOfDate() {
   if (links.some((link) => {
     return link.getAttribute('href') !== href || link.getAttribute('aria-label') !== label;
   })) return true;
+  // Role and other attribute changes do not wake the childList observer.
+  // Re-check each existing overlay so a host that stopped being a map is dropped.
+  if (links.some((link) => !overlayStillQualifies(link))) return true;
   // Expand and collapse often change attributes rather than child nodes.
   // The 200 ms poll notices that and puts the overlay back or takes it away.
   for (const region of knowledgePanelMaps()) {
@@ -1170,6 +1201,8 @@ function runMapSync() {
   mapUpdating = true;
   try {
     syncMaps();
+  } catch (error) {
+    // An unexpected DOM shape must not throw out of the observer or the poll.
   } finally {
     mapUpdating = false;
   }
