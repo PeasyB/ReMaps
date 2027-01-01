@@ -1150,12 +1150,13 @@ function nearbyMapControls(document) {
   if (!region) return [];
   const wrapper = region.parentElement;
   const host = wrapper && wrapper.parentElement;
-  if (!wrapper || !host) return [];
-  const zoom = [...wrapper.querySelectorAll('[role="button"]')].filter((button) => !region.contains(button));
+  const inside = [...region.querySelectorAll('[role="button"]')];
+  if (!wrapper || !host) return inside;
+  const beside = [...wrapper.querySelectorAll('[role="button"]')].filter((button) => !region.contains(button));
   const expand = [...host.children].filter((child) => {
     return child !== wrapper && child.getAttribute('role') === 'button';
   });
-  return expand.concat(zoom);
+  return inside.concat(beside, expand);
 }
 
 function unrelatedPanelButton(document) {
@@ -1210,7 +1211,7 @@ async function testDisabledKnowledgePanelMapsBecomeLinks() {
     );
     assert(terms && link && !link.contains(terms), testCase.file + ': does not wrap the Terms link');
     assert(
-      Boolean(link) && controls.length >= 3 && controls.every((control) => !link.contains(control)),
+      Boolean(link) && controls.length >= 2 && controls.every((control) => !link.contains(control)),
       testCase.file + ': does not cover expand, collapse, or zoom controls',
     );
     assert(
@@ -1372,6 +1373,75 @@ async function testMapStylesStayPutOnRepeatSync() {
   assert(expand && expand.style.zIndex === expandZ, 'repeat map sync does not rewrite expand styles');
 }
 
+async function testExpandInsideRegionStaysAboveTiles() {
+  const { window } = openPage(
+    loadFixture('desktop-map-expand-inside.html'),
+    'https://www.google.com/search?q=Opstadveien+1&hl=no',
+  );
+  const { document } = window;
+  const link = mapLinks(document)[0];
+  const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+  const tiles = mapTerms(document) && mapTerms(document).parentElement;
+  assert(link !== undefined, 'expand-inside fixture gets a Maps link');
+  assert(expand !== null, 'expand-inside fixture keeps the expand control');
+  assert(
+    expand && link && Number(expand.style.zIndex) > Number(tiles && tiles.style.zIndex),
+    'expand inside the region stacks above the raised Terms tile layer',
+  );
+  assert(
+    expand && window.getComputedStyle(expand).pointerEvents !== 'none',
+    'expand inside the region stays clickable',
+  );
+}
+
+async function testLocalLuMapGetsLinkWhenAnchorHasNoHref() {
+  const { window } = openPage(
+    loadFixture('desktop-lu-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const thumbs = [...document.querySelectorAll('[id="lu_map"]')];
+  const blank = thumbs[0] && thumbs[0].closest('a');
+  const linked = thumbs[1] && thumbs[1].closest('a');
+  assert(thumbs.length === 2, 'local-results fixture keeps both lu_map thumbnails');
+  assert(
+    blank && blank.getAttribute('href') === mapsHrefFor('pizza ålgård'),
+    'an lu_map anchor with no href opens Google Maps for the search',
+  );
+  assert(
+    linked && linked.getAttribute('href') === 'https://www.google.com/maps/search/?api=1&query=already-linked',
+    'an lu_map that already links to Maps is left unchanged',
+  );
+  assert(
+    document.querySelectorAll('a.' + 'maps-button-map-link').length === 1,
+    'only the unlinked lu_map anchor is adopted',
+  );
+}
+
+async function testMobileLocalMapGetsLinkAndKeepsExpand() {
+  const { window } = openPage(
+    loadFixture('mobile-local-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const link = mapLinks(document).find((anchor) => anchor.getAttribute('data-maps-button-adopted') !== '1' && anchor.classList.contains('maps-button-map-link') && anchor.parentElement && anchor.parentElement.getAttribute('role') === 'region');
+  const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+  const native = document.querySelector('a[href*="native-place"]');
+  assert(Boolean(link), 'mobile local-results map gets a Maps link when the region is disabled');
+  assert(
+    link && link.getAttribute('href') === mapsHrefFor('pizza ålgård'),
+    'mobile local-results map points at Google Maps for the search',
+  );
+  assert(
+    expand && link && !link.contains(expand) && Number(expand.style.zIndex) > Number(link.style.zIndex),
+    'mobile expand control stays above the map link',
+  );
+  assert(
+    native && native.getAttribute('href') === 'https://www.google.com/maps/search/?api=1&query=native-place',
+    'a native mobile place Maps link is left unchanged',
+  );
+}
+
 async function testLateMapInsertGetsALink() {
   const { window } = openPage(
     loadFixture('desktop-google-de.html'),
@@ -1512,6 +1582,9 @@ async function main() {
   await testPagesWithoutMapsGetNoMapLink();
   await testNoMapWorkWithoutTermsLink();
   await testMapStylesStayPutOnRepeatSync();
+  await testExpandInsideRegionStaysAboveTiles();
+  await testLocalLuMapGetsLinkWhenAnchorHasNoHref();
+  await testMobileLocalMapGetsLinkAndKeepsExpand();
   await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

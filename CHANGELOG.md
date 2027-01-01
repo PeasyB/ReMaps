@@ -3,8 +3,10 @@
 ## 1.1.0 — 2027-01-01
 
 - Makes the knowledge-panel map on Google Search open Google Maps for the current query, matching the pre-DMA click-through.
-- Leaves maps that already link to Google Maps unchanged, and keeps expand, zoom, and Terms usable.
-- Leaves the small place thumbnail, address-search map, and local-results map unchanged until those layouts can be detected without Google class names.
+- Keeps expand, zoom, and Terms usable, including newer maps that place expand inside the map region.
+- Makes disabled or unlinked local-results maps, including `lu_map` thumbnails and the mobile local map, open Google Maps for the search.
+- Leaves maps that already link to Google Maps unchanged.
+- Leaves the place-panel photo collage unchanged: it has no Maps Terms link and is not interactive even without ReMaps.
 
 ## 1.0.2 — 2026-12-31
 

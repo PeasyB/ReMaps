@@ -623,6 +623,12 @@ function termsLink() {
   return document.querySelector('a[href*="/help/terms_maps"]');
 }
 
+function mapProbe() {
+  // terms_maps marks knowledge-panel and mobile local maps. lu_map is the
+  // long-standing id of the static local/place thumbnail, not a class name.
+  return termsLink() || document.querySelector('[id="lu_map"]');
+}
+
 function rememberStyle(el, property) {
   let saved = restoredStyles.get(el);
   if (!saved) {
@@ -649,9 +655,6 @@ function restoreStyles() {
 
 function knowledgePanelMaps() {
   // jsname and the visible "Map" label both change; the Maps Terms URL does not.
-  // TODO: the small place thumbnail (#lu_map), address-search map, and local
-  // 3-pack map were not in the saved pages. Add them only with similarly
-  // stable signals, not Google class names.
   const regions = [];
   const seen = new Set();
   for (const terms of document.querySelectorAll('a[href*="/help/terms_maps"]')) {
@@ -661,6 +664,19 @@ function knowledgePanelMaps() {
     regions.push(region);
   }
   return regions;
+}
+
+function staticMapThumbs() {
+  // Duplicate ids appear on local-results pages, so collect every lu_map node.
+  return [...document.querySelectorAll('[id="lu_map"]')];
+}
+
+function hrefLessAnchor(node) {
+  const anchor = node.closest('a');
+  if (!anchor) return null;
+  const href = anchor.getAttribute('href');
+  if (href == null || href === '') return anchor;
+  return null;
 }
 
 function mapIsDisabled(region) {
@@ -704,25 +720,13 @@ function boxesOverlap(a, b) {
   );
 }
 
-function freeControl(button, link) {
-  setStyle(button, 'pointerEvents', 'auto');
-  if (!boxesOverlap(button, link)) return;
-  const view = button.ownerDocument && button.ownerDocument.defaultView;
-  if (view && view.getComputedStyle(button).position === 'static') {
-    setStyle(button, 'position', 'relative');
-  }
-  setStyle(button, 'zIndex', '1001');
-}
-
 function freeMapControls(region, link) {
-  // Terms sits inside the region, under the overlay. Expand overlaps the map
-  // on the saved EU pages; zoom is hidden until the map is opened. Other
-  // knowledge-panel buttons are left alone.
-  const terms = region.querySelector('a[href*="/help/terms_maps"]');
+  // Terms sits inside the region, under the overlay. Newer Google maps also
+  // put expand inside the region. Raising the tile layer for Terms would hide
+  // that button, so the controls themselves are stacked above both.
+  const terms = region.querySelector && region.querySelector('a[href*="/help/terms_maps"]');
   if (terms) {
     setStyle(terms, 'pointerEvents', 'auto');
-    // A transformed tile layer traps the attribution bar below the overlay, so
-    // the region child that holds Terms has to sit above the link as well.
     let branch = terms;
     while (branch && branch.parentElement !== region) branch = branch.parentElement;
     if (branch && branch !== region) {
@@ -734,11 +738,16 @@ function freeMapControls(region, link) {
     }
   }
 
-  const wrapper = region.parentElement;
-  if (!wrapper) return;
-  for (const button of wrapper.querySelectorAll('[role="button"]')) {
-    if (!region.contains(button)) freeControl(button, link);
+  const wrapper = region.parentElement || region;
+  const buttons = [];
+  for (const button of wrapper.querySelectorAll('[role="button"]')) buttons.push(button);
+  if (region.querySelectorAll) {
+    for (const button of region.querySelectorAll('[role="button"]')) {
+      if (!buttons.includes(button)) buttons.push(button);
+    }
   }
+  for (const button of buttons) freeControl(button, link);
+
   const host = wrapper.parentElement;
   if (!host) return;
   for (const child of host.children) {
@@ -746,6 +755,28 @@ function freeMapControls(region, link) {
       freeControl(child, link);
     }
   }
+}
+
+function freeControl(button, link) {
+  setStyle(button, 'pointerEvents', 'auto');
+  const view = button.ownerDocument && button.ownerDocument.defaultView;
+  if (view && view.getComputedStyle(button).position === 'static') {
+    setStyle(button, 'position', 'relative');
+  }
+  // 1003 stays above the overlay (1000) and the Terms tile layer (1002).
+  setStyle(button, 'zIndex', '1003');
+}
+
+function adoptBlankAnchor(anchor, query) {
+  // A nested overlay link inside Google's href-less anchor would be invalid HTML.
+  anchor.classList.add(MAP_LINK_CLASS);
+  const href = mapsHref(query);
+  const label = mapsLabel();
+  if (anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
+  if (anchor.getAttribute('aria-label') !== label) anchor.setAttribute('aria-label', label);
+  setStyle(anchor, 'pointerEvents', 'auto');
+  setStyle(anchor, 'cursor', 'pointer');
+  return anchor;
 }
 
 function ensureMapLink(region, query) {
@@ -779,13 +810,23 @@ function ensureMapLink(region, query) {
 }
 
 function removeMapLinks() {
-  for (const link of mapLinks()) link.remove();
+  for (const link of mapLinks()) {
+    if (link.getAttribute('data-maps-button-adopted') === '1') {
+      link.classList.remove(MAP_LINK_CLASS);
+      link.removeAttribute('href');
+      link.removeAttribute('aria-label');
+      link.removeAttribute('data-maps-button-adopted');
+    } else {
+      link.remove();
+    }
+  }
   restoreStyles();
 }
 
 function restyleLinkedMaps() {
   restoreStyles();
   for (const link of mapLinks()) {
+    if (link.getAttribute('data-maps-button-adopted') === '1') continue;
     const region = link.parentElement;
     if (!region) continue;
     styledRegions.delete(region);
@@ -802,12 +843,23 @@ function syncMaps() {
   }
 
   // Most Google mutations are unrelated to maps. Bail out before walking regions.
-  if (!termsLink() && mapLinks().length === 0) return;
+  if (!mapProbe() && mapLinks().length === 0) return;
 
   const wanted = new Set();
   for (const region of knowledgePanelMaps()) {
     if (!mapIsDisabled(region) || mapAlreadyLinked(region)) continue;
     wanted.add(ensureMapLink(region, query));
+  }
+  for (const thumb of staticMapThumbs()) {
+    if (mapAlreadyLinked(thumb)) continue;
+    const blank = hrefLessAnchor(thumb);
+    if (!blank && !mapIsDisabled(thumb)) continue;
+    if (blank) {
+      blank.setAttribute('data-maps-button-adopted', '1');
+      wanted.add(adoptBlankAnchor(blank, query));
+    } else {
+      wanted.add(ensureMapLink(thumb, query));
+    }
   }
 
   let removed = false;
