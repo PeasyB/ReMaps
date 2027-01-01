@@ -607,6 +607,7 @@ function watchRow(nav) {
 
 const restoredStyles = new Map();
 const styledRegions = new WeakSet();
+const guardedGestures = new WeakSet();
 let mapObserver = null;
 let mapSyncQueued = false;
 let mapUpdating = false;
@@ -734,6 +735,35 @@ function mapIsDisabled(region) {
   return false;
 }
 
+function stopMapGesture(event) {
+  // Local and address maps expand from a click that reaches the region.
+  // The Maps link and Terms sit inside that region, so the gesture must stop
+  // here or Google expands the map and then follows the link.
+  event.stopPropagation();
+}
+
+function guardFromMapGesture(el) {
+  if (!el || guardedGestures.has(el)) return;
+  guardedGestures.add(el);
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'auxclick']) {
+    el.addEventListener(type, stopMapGesture);
+  }
+}
+
+function mapIsExpanded(region) {
+  // The collapse control is the stable expanded signal: it is shown only while
+  // Google's map is open, and it carries aria-expanded without a class name.
+  const wrapper = region.parentElement || region;
+  const scopes = [region, wrapper];
+  for (const scope of scopes) {
+    if (!scope || !scope.querySelectorAll) continue;
+    for (const button of scope.querySelectorAll('[role="button"][aria-expanded="true"]')) {
+      if (isShown(button)) return true;
+    }
+  }
+  return false;
+}
+
 function mapHasExpandControl(region) {
   // Live EU local and address maps are not always pointer-events:none.
   // Google leaves the map clickable and turns the click into expand.
@@ -824,6 +854,7 @@ function freeMapControls(region, link) {
   const terms = region.querySelector && region.querySelector('a[href*="/help/terms_maps"]');
   if (terms) {
     setStyle(terms, 'pointerEvents', 'auto');
+    if (mapHasExpandControl(region)) guardFromMapGesture(terms);
     let branch = terms;
     while (branch && branch.parentElement !== region) branch = branch.parentElement;
     if (branch && branch !== region) {
@@ -901,6 +932,7 @@ function ensureMapLink(region, query) {
     link.style.pointerEvents = 'auto';
     link.style.cursor = 'pointer';
     if (link.textContent !== '') link.textContent = '';
+    if (mapHasExpandControl(region)) guardFromMapGesture(link);
     freeMapControls(region, link);
     styledRegions.add(region);
   }
@@ -951,6 +983,9 @@ function syncMaps() {
   for (const region of knowledgePanelMaps()) {
     if (mapAlreadyLinked(region)) continue;
     if (!mapIsDisabled(region) && !mapHasExpandControl(region)) continue;
+    // An expanded map has to stay Google's own interactive map. Drop the
+    // overlay and put pointer events back until the map is collapsed again.
+    if (mapHasExpandControl(region) && mapIsExpanded(region)) continue;
     wanted.add(ensureMapLink(region, query));
   }
   for (const thumb of staticMapThumbs()) {
@@ -980,12 +1015,21 @@ function mapsOutOfDate() {
   const links = mapLinks();
   const query = currentQuery();
   if (location.pathname !== '/search' || !query) return links.length > 0;
-  if (links.length === 0) return false;
   const href = mapsHref(query);
   const label = mapsLabel();
-  return links.some((link) => {
+  if (links.some((link) => {
     return link.getAttribute('href') !== href || link.getAttribute('aria-label') !== label;
-  });
+  })) return true;
+  // Expand and collapse often change attributes rather than child nodes.
+  // The 200 ms poll notices that and puts the overlay back or takes it away.
+  for (const region of knowledgePanelMaps()) {
+    if (!mapHasExpandControl(region) || mapAlreadyLinked(region)) continue;
+    const link = region.querySelector(':scope > a.' + MAP_LINK_CLASS);
+    const expanded = mapIsExpanded(region);
+    if (expanded && link) return true;
+    if (!expanded && !link) return true;
+  }
+  return false;
 }
 
 function runMapSync() {

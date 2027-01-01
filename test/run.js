@@ -1517,6 +1517,60 @@ async function testLiveLocalMapsOpenMapsAndKeepExpand() {
   }
 }
 
+async function testCollapsedMapGestureDoesNotReachRegion() {
+  const { window } = openPage(
+    loadFixture('desktop-local-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const link = mapLinks(document)[0];
+  const terms = document.querySelector('a[href*="/help/terms_maps"]');
+  const region = document.querySelector('[role="region"]');
+  let regionClicks = 0;
+  region.addEventListener('click', () => {
+    regionClicks += 1;
+  });
+  link.addEventListener('click', (event) => event.preventDefault());
+  terms.addEventListener('click', (event) => event.preventDefault());
+  link.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+  link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  terms.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  assert(regionClicks === 0, 'a collapsed map-body or Terms click does not reach Google’s expand handler');
+}
+
+async function testExpandedMapGetsNativeInteractionBack() {
+  const { window } = openPage(
+    loadFixture('desktop-local-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+  const collapse = document.querySelector('[aria-label="Skjul kartet"]');
+  const tile = document.querySelector('[data-map-tile]');
+  assert(mapLinks(document).length === 1, 'expanded-map setup starts with a Maps link');
+  expand.style.display = 'none';
+  collapse.style.display = 'block';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'expanding the map removes the Maps overlay');
+  } catch {
+    assert(false, 'expanding the map removes the Maps overlay');
+  }
+  assert(
+    tile && window.getComputedStyle(tile).pointerEvents !== 'none',
+    'expanding the map restores tile pointer events',
+  );
+
+  expand.style.display = 'block';
+  collapse.style.display = 'none';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 1, 1500);
+    assert(true, 'collapsing the map puts the Maps link back');
+  } catch {
+    assert(false, 'collapsing the map puts the Maps link back');
+  }
+}
+
 async function testMapStackingStaysInsideMap() {
   const cases = [
     ['desktop-map-oslo.html', 'https://www.google.no/search?q=Oslo&hl=nb'],
@@ -1734,6 +1788,8 @@ async function main() {
   await testPlacePanelCollageStaysUntouched();
   await testMobileLocalMapGetsLinkAndKeepsExpand();
   await testLiveLocalMapsOpenMapsAndKeepExpand();
+  await testCollapsedMapGestureDoesNotReachRegion();
+  await testExpandedMapGetsNativeInteractionBack();
   await testMapStackingStaysInsideMap();
   await testLinkedExpandableMapIsLeftAlone();
   await testLateMapInsertGetsALink();

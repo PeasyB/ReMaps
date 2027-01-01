@@ -6,6 +6,8 @@
 - Keeps expand, zoom, and Terms usable, including newer maps that place expand inside the map region.
 - Makes disabled or unlinked local-results maps, including `lu_map` thumbnails and the mobile local map, open Google Maps for the search.
 - Restores local-results and address maps that stay clickable and expand in place, while leaving Google’s expand control usable.
+- Opens Maps from a collapsed local or address map without also expanding it, and opens Terms without expanding the map.
+- Steps aside while that map is expanded so it can be panned and zoomed, then puts the Maps link back when the map is collapsed.
 - Keeps restored map stacking inside the map so search suggestions stay above the map.
 - Leaves maps that already link to Google Maps unchanged.
 - Leaves the place-panel photo collage unchanged, including its map tile, photos, and styles.
