@@ -1416,6 +1416,112 @@ async function testLocalLuMapGetsLinkWhenAnchorHasNoHref() {
     document.querySelectorAll('a.' + 'maps-button-map-link').length === 1,
     'only the unlinked lu_map anchor is adopted',
   );
+
+  document.body.appendChild(document.createComment('lu-map-resync'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const thumbsAfter = [...document.querySelectorAll('[id="lu_map"]')];
+  const blankAfter = thumbsAfter[0] && thumbsAfter[0].closest('a');
+  assert(thumbsAfter.length === 2, 'a later sync keeps both lu_map thumbnails');
+  assert(
+    blankAfter && blankAfter.getAttribute('href') === mapsHrefFor('pizza ålgård'),
+    'a later sync keeps the adopted local-results Maps link',
+  );
+  assert(
+    blankAfter && blankAfter.querySelector('[id="lu_map"]'),
+    'a later sync does not remove the adopted local-results thumbnail',
+  );
+}
+
+async function testPlacePanelCollageStaysUntouched() {
+  const { window } = openPage(
+    loadFixture('desktop-kongeparken-collage.html'),
+    'https://www.google.com/search?q=kongeparken&hl=no',
+  );
+  const { document } = window;
+  const collage = document.getElementById('collage');
+  const before = collage && collage.outerHTML;
+  const mapAnchor = document.getElementById('collage-map');
+  const photo = document.getElementById('collage-photo');
+  const outside = document.getElementById('collage-outside');
+  assert(Boolean(collage && mapAnchor && photo && outside), 'collage fixture keeps the photo and map tiles');
+  assert(mapLinks(document).length === 0, 'the place-panel collage gets no Maps overlay');
+  assert(!mapAnchor.hasAttribute('href'), 'the collage map tile keeps its original anchor');
+  assert(mapAnchor.style.cursor === '' && mapAnchor.style.pointerEvents === '', 'the collage map tile keeps its original styles');
+  assert(photo.isConnected && document.getElementById('lu_map'), 'the collage images stay in the page');
+
+  document.body.appendChild(document.createComment('collage-resync'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(document.getElementById('collage') && document.getElementById('collage').outerHTML === before, 'a later sync leaves the collage markup unchanged');
+  assert(document.getElementById('collage-photo') && document.getElementById('collage-map-tile'), 'a later sync leaves the collage images in place');
+  assert(mapLinks(document).length === 0, 'a later sync still adds no Maps link to the collage');
+  assert(
+    document.getElementById('collage-outside').getAttribute('href') === 'https://www.google.com/local/place/fid/0x0:0x0/photosphere',
+    'the collage street-view link stays unchanged',
+  );
+}
+
+async function testLiveLocalMapsOpenMapsAndKeepExpand() {
+  const cases = [
+    {
+      file: 'desktop-local-map-pizza.html',
+      url: 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+      query: 'pizza ålgård',
+    },
+    {
+      file: 'desktop-address-map-algard.html',
+      url: 'https://www.google.com/search?q=Opstadveien+1+%C3%85lg%C3%A5rd&hl=no',
+      query: 'Opstadveien 1 Ålgård',
+    },
+    {
+      file: 'mobile-local-map-pizza-live.html',
+      url: 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+      query: 'pizza ålgård',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const { window } = openPage(loadFixture(testCase.file), testCase.url);
+    const { document } = window;
+    const link = mapLinks(document)[0];
+    const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+    const region = document.querySelector('[role="region"]');
+    assert(Boolean(link), testCase.file + ': an unlinked expandable map gets a Maps link');
+    assert(
+      link && link.getAttribute('href') === mapsHrefFor(testCase.query),
+      testCase.file + ': the map link opens Google Maps for the search',
+    );
+    assert(
+      region && link && link.parentElement === region,
+      testCase.file + ': the Maps link sits on the map region',
+    );
+    assert(
+      expand && link && !link.contains(expand) && Number(expand.style.zIndex) > Number(link.style.zIndex),
+      testCase.file + ': expand stays above the Maps link',
+    );
+    assert(
+      expand && window.getComputedStyle(expand).pointerEvents !== 'none',
+      testCase.file + ': expand stays clickable',
+    );
+  }
+}
+
+async function testLinkedExpandableMapIsLeftAlone() {
+  const html = `<!DOCTYPE html><html lang="nb"><body>
+    <div role="region" aria-label="Kart over Steder">
+      <div role="button" tabindex="0" aria-expanded="false" aria-label="Vis hele kartet"></div>
+      <a href="https://www.google.com/maps/search/?api=1&amp;query=already-linked">Kart</a>
+      <a href="https://www.google.com/intl/no-NO/help/terms_maps/">Vilkår</a>
+    </div>
+  </body></html>`;
+  const { window } = openPage(html, 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no');
+  assert(
+    window.document.querySelector('[role="region"] a[href*="already-linked"]'),
+    'linked expandable fixture keeps a native Maps link inside the region',
+  );
+  assert(
+    mapLinks(window.document).length === 0,
+    'an expandable map that already links to Maps is left untouched',
+  );
 }
 
 async function testMobileLocalMapGetsLinkAndKeepsExpand() {
@@ -1584,7 +1690,10 @@ async function main() {
   await testMapStylesStayPutOnRepeatSync();
   await testExpandInsideRegionStaysAboveTiles();
   await testLocalLuMapGetsLinkWhenAnchorHasNoHref();
+  await testPlacePanelCollageStaysUntouched();
   await testMobileLocalMapGetsLinkAndKeepsExpand();
+  await testLiveLocalMapsOpenMapsAndKeepExpand();
+  await testLinkedExpandableMapIsLeftAlone();
   await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

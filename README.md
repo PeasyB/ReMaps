@@ -54,7 +54,7 @@ On those pages, ReMaps only reads the search query so it can build the Maps link
 
 ## ⚠️ Limitations
 
-- ReMaps restores the Maps tab and click-through on the knowledge-panel map. Other map previews, such as the small place thumbnail, are unchanged.
+- ReMaps restores the Maps tab and click-through on Search maps, including the knowledge-panel map and local-results maps. The place-panel photo collage is left unchanged.
 - There is nothing to configure.
 - Safari and iOS are not supported.
 - Chrome on Android does not support extensions.

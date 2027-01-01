@@ -671,9 +671,41 @@ function staticMapThumbs() {
   return [...document.querySelectorAll('[id="lu_map"]')];
 }
 
-function hrefLessAnchor(node) {
-  const anchor = node.closest('a');
+function containerHasOtherMedia(root, thumb) {
+  if (!root || !root.querySelectorAll) return false;
+  if (root.querySelector('button')) return true;
+  for (const img of root.querySelectorAll('img')) {
+    if (img !== thumb && !thumb.contains(img)) return true;
+  }
+  return false;
+}
+
+function mapThumbIsStandalone(thumb) {
+  // Place-panel collages mix a map tile with photos. Those tiles sit in
+  // buttons, or beside other images, and must stay untouched.
+  if (thumb.closest('button')) return false;
+  const anchor = thumb.closest('a');
+  const root = anchor || thumb;
+  if (containerHasOtherMedia(root, thumb)) return false;
+  // A collage map tile sits beside photo buttons or other pictures. A
+  // local-results thumbnail does not share that neighbour list.
+  const parent = root.parentElement;
+  if (!parent) return true;
+  for (const sibling of parent.children) {
+    if (sibling === root) continue;
+    if (sibling.matches && sibling.matches('button, img')) return false;
+    if (sibling.querySelector && sibling.querySelector('button, img')) return false;
+  }
+  return true;
+}
+
+function adoptableMapAnchor(thumb) {
+  if (!mapThumbIsStandalone(thumb)) return null;
+  const anchor = thumb.closest('a');
   if (!anchor) return null;
+  // After the first sync the anchor already has our Maps href. Keep treating
+  // it as ours so a later pass does not drop it and delete Google's node.
+  if (anchor.getAttribute('data-maps-button-adopted') === '1') return anchor;
   const href = anchor.getAttribute('href');
   if (href == null || href === '') return anchor;
   return null;
@@ -688,6 +720,19 @@ function mapIsDisabled(region) {
   for (let depth = 0; depth < 4 && node; depth += 1) {
     if (node.style && node.style.pointerEvents === 'none') return true;
     node = node.parentElement;
+  }
+  return false;
+}
+
+function mapHasExpandControl(region) {
+  // Live EU local and address maps are not always pointer-events:none.
+  // Google leaves the map clickable and turns the click into expand.
+  // aria-expanded marks that expand control without using a class name.
+  const scopes = [region, region.parentElement, region.parentElement && region.parentElement.parentElement];
+  for (const scope of scopes) {
+    if (scope && scope.querySelector && scope.querySelector('[role="button"][aria-expanded]')) {
+      return true;
+    }
   }
   return false;
 }
@@ -809,17 +854,21 @@ function ensureMapLink(region, query) {
   return link;
 }
 
+function releaseAdoptedAnchor(anchor) {
+  anchor.classList.remove(MAP_LINK_CLASS);
+  anchor.removeAttribute('href');
+  anchor.removeAttribute('aria-label');
+  anchor.removeAttribute('data-maps-button-adopted');
+}
+
+function dropMapLink(link) {
+  // Adopted nodes belong to Google. Removing them deletes the map tile or collage.
+  if (link.getAttribute('data-maps-button-adopted') === '1') releaseAdoptedAnchor(link);
+  else link.remove();
+}
+
 function removeMapLinks() {
-  for (const link of mapLinks()) {
-    if (link.getAttribute('data-maps-button-adopted') === '1') {
-      link.classList.remove(MAP_LINK_CLASS);
-      link.removeAttribute('href');
-      link.removeAttribute('aria-label');
-      link.removeAttribute('data-maps-button-adopted');
-    } else {
-      link.remove();
-    }
-  }
+  for (const link of mapLinks()) dropMapLink(link);
   restoreStyles();
 }
 
@@ -847,12 +896,13 @@ function syncMaps() {
 
   const wanted = new Set();
   for (const region of knowledgePanelMaps()) {
-    if (!mapIsDisabled(region) || mapAlreadyLinked(region)) continue;
+    if (mapAlreadyLinked(region)) continue;
+    if (!mapIsDisabled(region) && !mapHasExpandControl(region)) continue;
     wanted.add(ensureMapLink(region, query));
   }
   for (const thumb of staticMapThumbs()) {
-    if (mapAlreadyLinked(thumb)) continue;
-    const blank = hrefLessAnchor(thumb);
+    if (mapAlreadyLinked(thumb) || !mapThumbIsStandalone(thumb)) continue;
+    const blank = adoptableMapAnchor(thumb);
     if (!blank && !mapIsDisabled(thumb)) continue;
     if (blank) {
       blank.setAttribute('data-maps-button-adopted', '1');
@@ -865,7 +915,7 @@ function syncMaps() {
   let removed = false;
   for (const link of mapLinks()) {
     if (!wanted.has(link)) {
-      link.remove();
+      dropMapLink(link);
       removed = true;
     }
   }
