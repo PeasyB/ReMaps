@@ -115,6 +115,78 @@ async function testMobileNativeMapsPresent() {
   }
 }
 
+async function testMobileNativeMapsStayUntouched() {
+  const cases = [
+    {
+      file: 'mobile-google-no.html',
+      url: 'https://www.google.no/search?q=Oslo&hl=nb',
+      nativeLabel: 'Kart',
+      previousLabel: 'Alle',
+      nextLabel: 'Bilder',
+    },
+    {
+      file: 'mobile-google-de.html',
+      url: 'https://www.google.de/search?q=Berlin&hl=de',
+      nativeLabel: 'Maps',
+      previousLabel: 'News',
+      nextLabel: 'Videos',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const html = loadFixture(testCase.file);
+    const baseline = new JSDOM(html);
+    const before = [...baseline.window.document.querySelectorAll('.kBeHyf a')].find((anchor) => {
+      return anchor.textContent.trim() === testCase.nativeLabel;
+    });
+    const beforeHref = before && before.getAttribute('href');
+    const beforeHtml = before && before.outerHTML;
+    const resultBefore = baseline.window.document.querySelector('#search a[href*="maps.google.com"]');
+    const resultHref = resultBefore && resultBefore.getAttribute('href');
+
+    let thrown = null;
+    let window;
+    try {
+      ({ window } = openPage(html, testCase.url));
+    } catch (error) {
+      thrown = error;
+    }
+    assert(thrown === null, testCase.file + ': loading the mobile layout does not throw');
+    if (!window) continue;
+
+    const { document } = window;
+    const row = document.querySelector('.kBeHyf');
+    const native = row && [...row.querySelectorAll('a')].find((anchor) => {
+      return anchor.textContent.trim() === testCase.nativeLabel;
+    });
+    const result = document.querySelector('#search a[href*="maps.google.com"]');
+
+    assert(mapsTab(document) === null, testCase.file + ': still inserts no duplicate Maps tab');
+    assert(native !== null && native !== undefined, testCase.file + ': keeps Google’s native Maps tab');
+    assert(
+      native && native.getAttribute('href') === beforeHref && native.outerHTML === beforeHtml,
+      testCase.file + ': does not alter Google’s native Maps tab',
+    );
+    assert(
+      native && native.previousElementSibling && native.previousElementSibling.textContent.trim() === testCase.previousLabel,
+      testCase.file + ': leaves the native Maps tab after ' + testCase.previousLabel,
+    );
+    assert(
+      native && native.nextElementSibling && native.nextElementSibling.textContent.trim() === testCase.nextLabel,
+      testCase.file + ': leaves the native Maps tab before ' + testCase.nextLabel,
+    );
+    assert(
+      document.querySelector('[href*="/help/terms_maps"]') === null,
+      testCase.file + ': has no Maps Terms region',
+    );
+    assert(mapLinks(document).length === 0, testCase.file + ': adds no map overlay when no map is disabled');
+    assert(
+      result && result.getAttribute('href') === resultHref && result.closest('a') === result,
+      testCase.file + ': leaves the native Maps search-result link unchanged',
+    );
+  }
+}
+
 async function testMobileInsertWhenMapsMissing() {
   const cases = [
     {
@@ -1055,6 +1127,791 @@ async function testChangelog102() {
   const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
   assert(/^## 1\.0\.2\b/m.test(changelog), 'CHANGELOG has a 1.0.2 entry');
   assert(/2026-12-30/.test(changelog), 'CHANGELOG dates the 1.0.2 entry');
+  assert(/^## 1\.1\.0\b/m.test(changelog), 'CHANGELOG has a 1.1.0 entry');
+  assert(/2027-01-01/.test(changelog), 'CHANGELOG dates the 1.1.0 entry');
+}
+
+const MAP_LINK_SELECTOR = 'a.maps-button-map-link';
+
+function mapLinks(document) {
+  return [...document.querySelectorAll(MAP_LINK_SELECTOR)];
+}
+
+function mapRegion(document) {
+  return document.querySelector('[role="region"]');
+}
+
+function mapTerms(document) {
+  return document.querySelector('a[href*="/help/terms_maps"]');
+}
+
+function nearbyMapControls(document) {
+  const region = mapRegion(document);
+  if (!region) return [];
+  const wrapper = region.parentElement;
+  const host = wrapper && wrapper.parentElement;
+  const inside = [...region.querySelectorAll('[role="button"]')];
+  if (!wrapper || !host) return inside;
+  const beside = [...wrapper.querySelectorAll('[role="button"]')].filter((button) => !region.contains(button));
+  const expand = [...host.children].filter((child) => {
+    return child !== wrapper && child.getAttribute('role') === 'button';
+  });
+  return inside.concat(beside, expand);
+}
+
+function unrelatedPanelButton(document) {
+  return document.querySelector('[aria-label="Del"]');
+}
+
+async function testDisabledKnowledgePanelMapsBecomeLinks() {
+  const cases = [
+    {
+      file: 'desktop-map-oslo.html',
+      url: 'https://www.google.no/search?q=Oslo&hl=nb',
+      query: 'Oslo',
+      label: 'Kart',
+    },
+    {
+      file: 'desktop-map-brussels.html',
+      url: 'https://www.google.be/search?q=Brussels&hl=en',
+      query: 'Brussels',
+      label: 'Maps',
+    },
+    {
+      file: 'desktop-map-berlin.html',
+      url: 'https://www.google.de/search?q=Berlin&hl=de',
+      query: 'Berlin',
+      label: 'Karten',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const { window } = openPage(loadFixture(testCase.file), testCase.url);
+    const { document } = window;
+    const links = mapLinks(document);
+    const link = links[0];
+    const region = mapRegion(document);
+    const terms = mapTerms(document);
+    const controls = nearbyMapControls(document);
+
+    assert(links.length === 1, testCase.file + ': inserts one Maps link for the disabled map');
+    assert(region && link && link.parentElement === region, testCase.file + ': places the link inside the map region');
+    assert(
+      link && link.getAttribute('href') === mapsHrefFor(testCase.query),
+      testCase.file + ': points the map link at Google Maps for the current query',
+    );
+    assert(
+      link && link.getAttribute('aria-label') === testCase.label,
+      testCase.file + ': labels the map link ' + testCase.label,
+    );
+    assert(link && link.textContent.trim() === '', testCase.file + ': keeps the map link visually empty');
+    assert(
+      link && link.style.pointerEvents === 'auto',
+      testCase.file + ': lets the overlay receive clicks through the disabled map',
+    );
+    assert(terms && link && !link.contains(terms), testCase.file + ': does not wrap the Terms link');
+    assert(
+      Boolean(link) && controls.length >= 2 && controls.every((control) => !link.contains(control)),
+      testCase.file + ': does not cover expand, collapse, or zoom controls',
+    );
+    assert(
+      terms && window.getComputedStyle(terms).pointerEvents !== 'none',
+      testCase.file + ': keeps the Terms link usable',
+    );
+    assert(
+      controls.every((control) => window.getComputedStyle(control).pointerEvents !== 'none'),
+      testCase.file + ': keeps expand and zoom controls usable',
+    );
+    assert(
+      controls.every((control) => Number(control.style.zIndex) > Number(link.style.zIndex)),
+      testCase.file + ': stacks expand and zoom above the map link',
+    );
+    if (testCase.file === 'desktop-map-oslo.html') {
+      const share = unrelatedPanelButton(document);
+      assert(share !== null, 'desktop-map-oslo.html: fixture includes an unrelated Share button');
+      assert(
+        share && share.style.pointerEvents === 'none' && share.style.zIndex === '',
+        'desktop-map-oslo.html: leaves an unrelated panel button untouched',
+      );
+    }
+  }
+}
+
+async function testMapLinkIsIdempotent() {
+  const { window } = openPage(
+    loadFixture('desktop-map-brussels.html'),
+    'https://www.google.be/search?q=Brussels&hl=en',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 1, 'idempotent map setup inserted one link');
+  document.body.appendChild(document.createComment('map-redraw'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(mapLinks(document).length === 1, 'a later DOM change does not insert a second map link');
+}
+
+async function testEnabledMapIsLeftAlone() {
+  const html = loadFixture('desktop-map-brussels.html').replace(
+    'style="visibility:visible;pointer-events:none;position:absolute;inset:0"',
+    'style="visibility:visible;position:absolute;inset:0"',
+  );
+  const { window } = openPage(html, 'https://www.google.be/search?q=Brussels&hl=en');
+  assert(
+    mapLinks(window.document).length === 0,
+    'a knowledge-panel map that is not disabled is left untouched',
+  );
+}
+
+async function testAlreadyLinkedMapIsLeftAlone() {
+  const html = loadFixture('desktop-map-brussels.html').replace(
+    '<img alt="" src="blob:https://www.google.be/brussels-tile">',
+    '<a href="https://www.google.com/maps/search/?api=1&amp;query=Brussels"><img alt="" src="blob:https://www.google.be/brussels-tile"></a>',
+  );
+  const { window } = openPage(html, 'https://www.google.be/search?q=Brussels&hl=en');
+  assert(
+    window.document.querySelector('[role="region"] a[href*="/maps/"]'),
+    'already-linked fixture keeps a native Maps link inside the region',
+  );
+  assert(
+    mapLinks(window.document).length === 0,
+    'a map that is already inside a Maps link is left untouched',
+  );
+}
+
+async function testMapHrefUpdatesOnQueryChange() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  assert(
+    mapLinks(document)[0] && mapLinks(document)[0].getAttribute('href') === mapsHrefFor('Oslo'),
+    'query-change map setup uses the Oslo href',
+  );
+  window.history.replaceState({}, '', 'https://www.google.no/search?q=Bergen&hl=nb');
+  try {
+    await waitFor(document, () => {
+      const link = mapLinks(document)[0];
+      return link && link.getAttribute('href') === mapsHrefFor('Bergen');
+    }, 1500);
+    assert(true, 'changing the search query updates the map link href');
+  } catch {
+    assert(false, 'changing the search query updates the map link href');
+  }
+}
+
+async function testMapLinkRemovedOffSearch() {
+  const { window } = openPage(
+    loadFixture('desktop-map-berlin.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 1, 'off-search map setup inserted a link');
+  window.history.replaceState({}, '', 'https://www.google.de/maps?q=Berlin&hl=de');
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'leaving /search removes the map link');
+  } catch {
+    assert(false, 'leaving /search removes the map link');
+  }
+}
+
+async function testMapLinkRemovedWhenQueryGone() {
+  const { window } = openPage(
+    loadFixture('desktop-map-berlin.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 1, 'empty-query map setup inserted a link');
+  window.history.replaceState({}, '', 'https://www.google.de/search?hl=de');
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'removing the query removes the map link');
+  } catch {
+    assert(false, 'removing the query removes the map link');
+  }
+}
+
+async function testPagesWithoutMapsGetNoMapLink() {
+  const cases = [
+    ['desktop-google-de.html', 'https://www.google.de/search?q=Berlin&hl=de'],
+    ['desktop-google-be-all.html', 'https://www.google.be/search?q=Brussels&hl=en'],
+    ['mobile-google-no.html', 'https://www.google.no/search?q=Oslo&hl=nb'],
+    ['mobile-google-de.html', 'https://www.google.de/search?q=Berlin&hl=de'],
+  ];
+  for (const [file, url] of cases) {
+    const { window } = openPage(loadFixture(file), url);
+    assert(mapLinks(window.document).length === 0, file + ': adds no map link when the page has no knowledge-panel map');
+  }
+}
+
+async function testNoMapWorkWithoutTermsLink() {
+  const html = loadFixture('desktop-map-oslo.html').replace(
+    '<a href="https://www.google.com/intl/no-NO/help/terms_maps/">Vilkår</a>',
+    '',
+  );
+  const { window } = openPage(html, 'https://www.google.no/search?q=Oslo&hl=nb');
+  assert(
+    mapLinks(window.document).length === 0,
+    'does no map-link work when the page has no Maps Terms link',
+  );
+}
+
+async function testMapStylesStayPutOnRepeatSync() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const terms = mapTerms(document);
+  const expand = document.querySelector('[aria-label="Vis kartet"]');
+  assert(terms && expand, 'style-idempotence setup found Terms and expand');
+  const termsZ = terms && terms.style.zIndex;
+  const expandZ = expand && expand.style.zIndex;
+  document.body.appendChild(document.createComment('repeat-map-sync'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(terms && terms.style.zIndex === termsZ, 'repeat map sync does not rewrite Terms styles');
+  assert(expand && expand.style.zIndex === expandZ, 'repeat map sync does not rewrite expand styles');
+}
+
+async function testExpandInsideRegionStaysAboveTiles() {
+  const { window } = openPage(
+    loadFixture('desktop-map-expand-inside.html'),
+    'https://www.google.com/search?q=Opstadveien+1&hl=no',
+  );
+  const { document } = window;
+  const link = mapLinks(document)[0];
+  const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+  const tiles = mapTerms(document) && mapTerms(document).parentElement;
+  assert(link !== undefined, 'expand-inside fixture gets a Maps link');
+  assert(expand !== null, 'expand-inside fixture keeps the expand control');
+  assert(
+    expand && link && Number(expand.style.zIndex) > Number(tiles && tiles.style.zIndex),
+    'expand inside the region stacks above the raised Terms tile layer',
+  );
+  assert(
+    expand && window.getComputedStyle(expand).pointerEvents !== 'none',
+    'expand inside the region stays clickable',
+  );
+}
+
+async function testLocalLuMapGetsLinkWhenAnchorHasNoHref() {
+  const { window } = openPage(
+    loadFixture('desktop-lu-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const thumbs = [...document.querySelectorAll('[id="lu_map"]')];
+  const blank = thumbs[0] && thumbs[0].closest('a');
+  const linked = thumbs[1] && thumbs[1].closest('a');
+  assert(thumbs.length === 2, 'local-results fixture keeps both lu_map thumbnails');
+  assert(
+    blank && blank.getAttribute('href') === mapsHrefFor('pizza ålgård'),
+    'an lu_map anchor with no href opens Google Maps for the search',
+  );
+  assert(
+    linked && linked.getAttribute('href') === 'https://www.google.com/maps/search/?api=1&query=already-linked',
+    'an lu_map that already links to Maps is left unchanged',
+  );
+  assert(
+    document.querySelectorAll('a.' + 'maps-button-map-link').length === 1,
+    'only the unlinked lu_map anchor is adopted',
+  );
+
+  document.body.appendChild(document.createComment('lu-map-resync'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const thumbsAfter = [...document.querySelectorAll('[id="lu_map"]')];
+  const blankAfter = thumbsAfter[0] && thumbsAfter[0].closest('a');
+  assert(thumbsAfter.length === 2, 'a later sync keeps both lu_map thumbnails');
+  assert(
+    blankAfter && blankAfter.getAttribute('href') === mapsHrefFor('pizza ålgård'),
+    'a later sync keeps the adopted local-results Maps link',
+  );
+  assert(
+    blankAfter && blankAfter.querySelector('[id="lu_map"]'),
+    'a later sync does not remove the adopted local-results thumbnail',
+  );
+}
+
+async function testPlacePanelCollageMapTileOpensMaps() {
+  const { window } = openPage(
+    loadFixture('desktop-kongeparken-collage.html'),
+    'https://www.google.com/search?q=kongeparken&hl=no',
+  );
+  const { document } = window;
+  const collage = document.getElementById('collage');
+  const mapAnchor = document.getElementById('collage-map');
+  const photo = document.getElementById('collage-photo');
+  const photoButton = photo && photo.closest('button');
+  const outside = document.getElementById('collage-outside');
+  const mapTile = document.getElementById('collage-map-tile');
+  assert(Boolean(collage && mapAnchor && photo && outside && photoButton), 'collage fixture keeps the photo and map tiles');
+  assert(
+    mapAnchor && mapAnchor.getAttribute('href') === mapsHrefFor('kongeparken'),
+    'the collage map tile opens Google Maps for the search',
+  );
+  assert(mapAnchor && mapAnchor.querySelector('[id="lu_map"]') === document.getElementById('lu_map'), 'the collage map tile keeps Google’s own anchor and thumbnail');
+  assert(mapAnchor.style.cursor === '' && mapAnchor.style.pointerEvents === '', 'the collage map tile keeps its original styles');
+  assert(photoButton && photoButton.tagName === 'BUTTON' && !photoButton.hasAttribute('href'), 'photo tiles stay photo-viewer buttons');
+  assert(photo.isConnected && mapTile && mapTile.isConnected, 'the collage images stay in the page');
+  assert(
+    [...collage.querySelectorAll('a.maps-button-map-link')].every((link) => link === mapAnchor),
+    'the collage gets no extra Maps overlay',
+  );
+
+  const photoMarkup = photoButton.outerHTML;
+  document.body.appendChild(document.createComment('collage-resync'));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert(document.getElementById('collage-map') === mapAnchor, 'a later sync keeps the same collage map anchor');
+  assert(document.getElementById('collage-photo') && document.getElementById('collage-map-tile'), 'a later sync leaves the collage images in place');
+  assert(document.getElementById('collage-photo').closest('button').outerHTML === photoMarkup, 'a later sync leaves the photo tile unchanged');
+  assert(
+    document.getElementById('collage-map').getAttribute('href') === mapsHrefFor('kongeparken'),
+    'a later sync keeps the collage Maps href',
+  );
+  assert(
+    document.getElementById('collage-outside').getAttribute('href') === 'https://www.google.com/local/place/fid/0x0:0x0/photosphere',
+    'the collage street-view link stays unchanged',
+  );
+}
+
+async function testOsloMobileCollapsedMapOpensMapsAndKeepsExpand() {
+  const { window } = openPage(
+    loadFixture('mobile-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const region = document.querySelector('[role="region"]');
+  const icon = document.getElementById('oslo-mobile-expand-icon');
+  const hiddenLink = region && region.querySelector(':scope > a.maps-button-map-link');
+  const previewLink = preview && preview.querySelector(':scope > a.maps-button-map-link');
+  assert(Boolean(preview && region && icon), 'Oslo mobile fixture keeps the preview, hidden map, and expand icon');
+  assert(hiddenLink === null, 'Oslo mobile does not put the Maps link on the hidden interactive map');
+  assert(Boolean(previewLink), 'Oslo mobile puts the Maps link on the visible collapsed preview');
+  assert(
+    previewLink && previewLink.getAttribute('href') === mapsHrefFor('Oslo'),
+    'Oslo mobile collapsed preview opens Google Maps for the search',
+  );
+  assert(
+    icon && icon.style.pointerEvents !== 'auto' && window.getComputedStyle(icon).pointerEvents === 'none',
+    'Oslo mobile leaves the decorative expand icon click-through',
+  );
+
+  if (previewLink) {
+    previewLink.addEventListener('click', (event) => event.preventDefault());
+    let previewClicks = 0;
+    preview.addEventListener('click', () => {
+      previewClicks += 1;
+    });
+    previewLink.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert(previewClicks === 0, 'a collapsed Oslo mobile map click does not reach Google’s expand preview');
+  } else {
+    assert(false, 'a collapsed Oslo mobile map click does not reach Google’s expand preview');
+  }
+}
+
+async function testOsloMobileExpandedMapGetsNativeInteractionBack() {
+  const { window } = openPage(
+    loadFixture('mobile-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const collapse = document.querySelector('[aria-label="Skjul kartet"]');
+  const map = document.getElementById('oslo-mobile-map');
+  assert(mapLinks(document).length === 1, 'Oslo mobile expanded-map setup starts with a Maps link');
+
+  preview.style.display = 'none';
+  collapse.style.display = 'block';
+  map.style.visibility = 'visible';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'expanding the Oslo mobile map removes the Maps overlay');
+  } catch {
+    assert(false, 'expanding the Oslo mobile map removes the Maps overlay');
+  }
+
+  preview.style.display = 'block';
+  collapse.style.display = 'none';
+  map.style.visibility = 'hidden';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 1, 1500);
+    assert(true, 'collapsing the Oslo mobile map puts the Maps link back');
+  } catch {
+    assert(false, 'collapsing the Oslo mobile map puts the Maps link back');
+  }
+}
+
+function osloMobileIconStaysVisible(document, window) {
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const icon = document.getElementById('oslo-mobile-expand-icon');
+  const link = preview && preview.querySelector(':scope > a.maps-button-map-link');
+  if (!preview || !icon || !link) return false;
+  if (icon.style.display === 'none' || icon.hidden) return false;
+  if (window.getComputedStyle(icon).visibility === 'hidden') return false;
+  if (window.getComputedStyle(icon).display === 'none') return false;
+  const previewZ = Number(preview.style.zIndex) || 0;
+  const iconZ = Number(icon.style.zIndex) || 0;
+  const linkZ = Number(link.style.zIndex) || 0;
+  // A raised preview or overlay paints over the decorative expand icon.
+  return iconZ > previewZ && iconZ > linkZ;
+}
+
+async function testOsloMobileExpandIconSurvivesRepeatedCycles() {
+  const { window } = openPage(
+    loadFixture('mobile-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const preview = document.querySelector('[aria-label="Vis kartet"]');
+  const collapse = document.querySelector('[aria-label="Skjul kartet"]');
+  const map = document.getElementById('oslo-mobile-map');
+  const icon = document.getElementById('oslo-mobile-expand-icon');
+  assert(mapLinks(document).length === 1, 'Oslo mobile cycle setup starts with a Maps link on first load');
+  assert(osloMobileIconStaysVisible(document, window), 'Oslo mobile expand icon stays visible on first load');
+  assert(
+    icon && icon.style.pointerEvents !== 'auto' && window.getComputedStyle(icon).pointerEvents === 'none',
+    'Oslo mobile expand icon stays click-through on first load',
+  );
+
+  for (let cycle = 1; cycle <= 3; cycle += 1) {
+    preview.style.display = 'none';
+    collapse.style.display = 'block';
+    map.style.visibility = 'visible';
+    try {
+      await waitFor(document, () => mapLinks(document).length === 0, 1500);
+      assert(true, 'Oslo mobile expand cycle ' + cycle + ' removes the Maps overlay');
+    } catch {
+      assert(false, 'Oslo mobile expand cycle ' + cycle + ' removes the Maps overlay');
+    }
+
+    preview.style.display = 'block';
+    collapse.style.display = 'none';
+    map.style.visibility = 'hidden';
+    try {
+      await waitFor(document, () => mapLinks(document).length === 1, 1500);
+      assert(true, 'Oslo mobile collapse cycle ' + cycle + ' puts the Maps link back');
+    } catch {
+      assert(false, 'Oslo mobile collapse cycle ' + cycle + ' puts the Maps link back');
+    }
+    assert(
+      osloMobileIconStaysVisible(document, window),
+      'Oslo mobile expand icon stays visible after collapse cycle ' + cycle,
+    );
+    assert(
+      icon && window.getComputedStyle(icon).pointerEvents === 'none',
+      'Oslo mobile expand icon stays click-through after collapse cycle ' + cycle,
+    );
+  }
+}
+
+async function testLiveLocalMapsOpenMapsAndKeepExpand() {
+  const cases = [
+    {
+      file: 'desktop-local-map-pizza.html',
+      url: 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+      query: 'pizza ålgård',
+    },
+    {
+      file: 'desktop-address-map-algard.html',
+      url: 'https://www.google.com/search?q=Opstadveien+1+%C3%85lg%C3%A5rd&hl=no',
+      query: 'Opstadveien 1 Ålgård',
+    },
+    {
+      file: 'mobile-local-map-pizza-live.html',
+      url: 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+      query: 'pizza ålgård',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const { window } = openPage(loadFixture(testCase.file), testCase.url);
+    const { document } = window;
+    const link = mapLinks(document)[0];
+    const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+    const region = document.querySelector('[role="region"]');
+    assert(Boolean(link), testCase.file + ': an unlinked expandable map gets a Maps link');
+    assert(
+      link && link.getAttribute('href') === mapsHrefFor(testCase.query),
+      testCase.file + ': the map link opens Google Maps for the search',
+    );
+    assert(
+      region && link && link.parentElement === region,
+      testCase.file + ': the Maps link sits on the map region',
+    );
+    assert(
+      expand && link && !link.contains(expand) && Number(expand.style.zIndex) > Number(link.style.zIndex),
+      testCase.file + ': expand stays above the Maps link',
+    );
+    assert(
+      expand && window.getComputedStyle(expand).pointerEvents !== 'none',
+      testCase.file + ': expand stays clickable',
+    );
+    const tile = document.querySelector('[data-map-tile]');
+    const terms = document.querySelector('a[href*="/help/terms_maps"]');
+    if (tile) {
+      assert(
+        window.getComputedStyle(tile).pointerEvents === 'none',
+        testCase.file + ': map tiles let clicks reach the Maps link',
+      );
+      assert(
+        terms && window.getComputedStyle(terms).pointerEvents !== 'none',
+        testCase.file + ': Terms stays clickable above the map tiles',
+      );
+    }
+  }
+}
+
+async function testCollapsedMapGestureDoesNotReachRegion() {
+  const { window } = openPage(
+    loadFixture('desktop-local-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const link = mapLinks(document)[0];
+  const terms = document.querySelector('a[href*="/help/terms_maps"]');
+  const region = document.querySelector('[role="region"]');
+  let regionClicks = 0;
+  region.addEventListener('click', () => {
+    regionClicks += 1;
+  });
+  link.addEventListener('click', (event) => event.preventDefault());
+  terms.addEventListener('click', (event) => event.preventDefault());
+  link.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+  link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  terms.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  assert(regionClicks === 0, 'a collapsed map-body or Terms click does not reach Google’s expand handler');
+}
+
+async function testExpandedMapGetsNativeInteractionBack() {
+  const { window } = openPage(
+    loadFixture('desktop-local-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+  const collapse = document.querySelector('[aria-label="Skjul kartet"]');
+  const tile = document.querySelector('[data-map-tile]');
+  assert(mapLinks(document).length === 1, 'expanded-map setup starts with a Maps link');
+  expand.style.display = 'none';
+  collapse.style.display = 'block';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'expanding the map removes the Maps overlay');
+  } catch {
+    assert(false, 'expanding the map removes the Maps overlay');
+  }
+  assert(
+    tile && window.getComputedStyle(tile).pointerEvents !== 'none',
+    'expanding the map restores tile pointer events',
+  );
+
+  expand.style.display = 'block';
+  collapse.style.display = 'none';
+  try {
+    await waitFor(document, () => mapLinks(document).length === 1, 1500);
+    assert(true, 'collapsing the map puts the Maps link back');
+  } catch {
+    assert(false, 'collapsing the map puts the Maps link back');
+  }
+}
+
+async function testMapStackingStaysInsideMap() {
+  const cases = [
+    ['desktop-map-oslo.html', 'https://www.google.no/search?q=Oslo&hl=nb'],
+    ['desktop-local-map-pizza.html', 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no'],
+    ['desktop-address-map-algard.html', 'https://www.google.com/search?q=Opstadveien+1+%C3%85lg%C3%A5rd&hl=no'],
+    ['mobile-local-map-pizza-live.html', 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no'],
+  ];
+  for (const [file, url] of cases) {
+    const { window } = openPage(loadFixture(file), url);
+    const { document } = window;
+    const raised = [...document.querySelectorAll('[style*="z-index"]')].filter((el) => {
+      const z = Number(el.style.zIndex);
+      return z >= 1000 && z <= 1003;
+    });
+    assert(raised.length > 0, file + ': map restore raises overlay or control stacking');
+    assert(
+      raised.every((el) => {
+        let node = el.parentElement;
+        while (node && node !== document.body && node !== document.documentElement) {
+          if (node.style.isolation === 'isolate') return true;
+          node = node.parentElement;
+        }
+        return false;
+      }),
+      file + ': every raised map z-index stays under an isolated map ancestor',
+    );
+  }
+}
+
+async function testLinkedExpandableMapIsLeftAlone() {
+  const html = `<!DOCTYPE html><html lang="nb"><body>
+    <div role="region" aria-label="Kart over Steder">
+      <div role="button" tabindex="0" aria-expanded="false" aria-label="Vis hele kartet"></div>
+      <a href="https://www.google.com/maps/search/?api=1&amp;query=already-linked">Kart</a>
+      <a href="https://www.google.com/intl/no-NO/help/terms_maps/">Vilkår</a>
+    </div>
+  </body></html>`;
+  const { window } = openPage(html, 'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no');
+  assert(
+    window.document.querySelector('[role="region"] a[href*="already-linked"]'),
+    'linked expandable fixture keeps a native Maps link inside the region',
+  );
+  assert(
+    mapLinks(window.document).length === 0,
+    'an expandable map that already links to Maps is left untouched',
+  );
+}
+
+async function testMobileLocalMapGetsLinkAndKeepsExpand() {
+  const { window } = openPage(
+    loadFixture('mobile-local-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const link = mapLinks(document).find((anchor) => anchor.getAttribute('data-maps-button-adopted') !== '1' && anchor.classList.contains('maps-button-map-link') && anchor.parentElement && anchor.parentElement.getAttribute('role') === 'region');
+  const expand = document.querySelector('[aria-label="Vis hele kartet"]');
+  const native = document.querySelector('a[href*="native-place"]');
+  assert(Boolean(link), 'mobile local-results map gets a Maps link when the region is disabled');
+  assert(
+    link && link.getAttribute('href') === mapsHrefFor('pizza ålgård'),
+    'mobile local-results map points at Google Maps for the search',
+  );
+  assert(
+    expand && link && !link.contains(expand) && Number(expand.style.zIndex) > Number(link.style.zIndex),
+    'mobile expand control stays above the map link',
+  );
+  assert(
+    native && native.getAttribute('href') === 'https://www.google.com/maps/search/?api=1&query=native-place',
+    'a native mobile place Maps link is left unchanged',
+  );
+}
+
+async function testFooterTermsRegionGetsNoMapLink() {
+  const html = `<!DOCTYPE html><html lang="nb"><body>
+    <div role="region" aria-label="Bunntekst" style="pointer-events:none">
+      <a href="https://www.google.com/intl/no-NO/help/terms_maps/">Vilkår</a>
+      <a href="https://www.google.no/preferences">Innstillinger</a>
+    </div>
+  </body></html>`;
+  const { window } = openPage(html, 'https://www.google.no/search?q=Oslo&hl=nb');
+  assert(
+    mapLinks(window.document).length === 0,
+    'a footer region with a Maps Terms link and Settings gets no map overlay',
+  );
+}
+
+async function testStaleMapOverlayIsRemovedWhenRegionStopsQualifying() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const { document } = window;
+  const region = document.querySelector('[role="region"]');
+  assert(mapLinks(document).length === 1, 'stale-overlay setup starts with a Maps link');
+  region.setAttribute('role', 'group');
+  try {
+    await waitFor(document, () => mapLinks(document).length === 0, 1500);
+    assert(true, 'changing the map role from region to group removes the stale overlay');
+  } catch {
+    assert(false, 'changing the map role from region to group removes the stale overlay');
+  }
+}
+
+async function testFooterInjectedIntoRealPageGetsNoMapLink() {
+  const { window } = openPage(
+    loadFixture('desktop-google-be-all.html'),
+    'https://www.google.be/search?q=Brussels&hl=en',
+  );
+  const { document } = window;
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div id="injected-footer" role="region" aria-label="Footer" style="pointer-events:none">'
+      + '<a href="https://www.google.com/intl/en/help/terms_maps/">Terms</a>'
+      + '<a href="https://www.google.be/preferences">Settings</a>'
+      + '</div>',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const footer = document.getElementById('injected-footer');
+  assert(
+    footer && !footer.querySelector('a.maps-button-map-link'),
+    'a disabled footer injected into the Belgian results page gets no map overlay',
+  );
+}
+
+async function testCarouselRegionGetsNoMapLink() {
+  const html = `<!DOCTYPE html><html lang="en"><body>
+    <div role="region" aria-label="Carousel" style="pointer-events:none">
+      <div style="transform:translateX(0px)">Slide</div>
+      <a href="https://www.google.com/intl/en/help/terms_maps/">Terms</a>
+      <a href="https://www.google.com/preferences">Settings</a>
+    </div>
+  </body></html>`;
+  const { window } = openPage(html, 'https://www.google.com/search?q=Brussels&hl=en');
+  assert(
+    mapLinks(window.document).length === 0,
+    'a carousel region with a transformed slide, Terms, and Settings gets no map overlay',
+  );
+}
+
+async function testPollSwallowsThrowingQuerySelector() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const original = window.Element.prototype.querySelector;
+  let escaped = false;
+  const onError = () => {
+    escaped = true;
+  };
+  window.addEventListener('error', onError);
+  window.Element.prototype.querySelector = function throwingQuerySelector() {
+    throw new Error('querySelector failed');
+  };
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  window.Element.prototype.querySelector = original;
+  window.removeEventListener('error', onError);
+  assert(!escaped, 'a throwing querySelector during the poll does not escape');
+}
+
+async function testAdoptedLuMapIsNotRewrittenOnIdlePoll() {
+  const { window } = openPage(
+    loadFixture('desktop-lu-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const anchor = document.querySelector('[id="lu_map"]').closest('a');
+  assert(anchor && anchor.getAttribute('data-maps-button-adopted') === '1', 'idle-poll setup adopted the lu_map anchor');
+  let writes = 0;
+  const observer = new window.MutationObserver((records) => {
+    writes += records.length;
+  });
+  observer.observe(anchor, { attributes: true, attributeFilter: ['class', 'data-maps-button-adopted', 'href', 'aria-label'] });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  observer.disconnect();
+  assert(writes === 0, 'an idle poll does not rewrite the adopted lu_map anchor');
+}
+
+async function testLateMapInsertGetsALink() {
+  const { window } = openPage(
+    loadFixture('desktop-google-de.html'),
+    'https://www.google.de/search?q=Berlin&hl=de',
+  );
+  const { document } = window;
+  assert(mapLinks(document).length === 0, 'late map setup starts with no map link');
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div style="pointer-events:none"><div role="region" aria-label="Karte">'
+      + '<a href="https://www.google.com/intl/de/help/terms_maps/">Nutzungsbedingungen</a>'
+      + '</div></div>',
+  );
+  try {
+    await waitFor(document, () => mapLinks(document).length === 1, 1500);
+    assert(true, 'a disabled map inserted later still gets a Maps link');
+  } catch {
+    assert(false, 'a disabled map inserted later still gets a Maps link');
+  }
 }
 
 async function testChromeManifest() {
@@ -1075,8 +1932,8 @@ async function testChromeManifest() {
     'Chrome manifest version looks like a dotted version number',
   );
   assert(chrome.version === firefox.version, 'Chrome manifest version matches the Firefox manifest');
-  assert(firefox.version === '1.0.2', 'Firefox manifest version is 1.0.2');
-  assert(chrome.version === '1.0.2', 'Chrome manifest version is 1.0.2');
+  assert(firefox.version === '1.1.0', 'Firefox manifest version is 1.1.0');
+  assert(chrome.version === '1.1.0', 'Chrome manifest version is 1.1.0');
   assert(
     firefox.homepage_url === 'https://github.com/PeasyB/ReMaps',
     'Firefox manifest homepage_url is the GitHub repository',
@@ -1135,6 +1992,7 @@ async function testChromeManifest() {
 
 async function main() {
   await testMobileNativeMapsPresent();
+  await testMobileNativeMapsStayUntouched();
   await testMobileInsertWhenMapsMissing();
   await testMobileObserverRestoresTab();
   await testDesktopInsertAndSkipNative();
@@ -1165,6 +2023,35 @@ async function main() {
   await testRepositionsWhenRowIsReordered();
   await testChromeManifest();
   await testChangelog102();
+  await testDisabledKnowledgePanelMapsBecomeLinks();
+  await testMapLinkIsIdempotent();
+  await testEnabledMapIsLeftAlone();
+  await testAlreadyLinkedMapIsLeftAlone();
+  await testMapHrefUpdatesOnQueryChange();
+  await testMapLinkRemovedOffSearch();
+  await testMapLinkRemovedWhenQueryGone();
+  await testPagesWithoutMapsGetNoMapLink();
+  await testNoMapWorkWithoutTermsLink();
+  await testMapStylesStayPutOnRepeatSync();
+  await testExpandInsideRegionStaysAboveTiles();
+  await testLocalLuMapGetsLinkWhenAnchorHasNoHref();
+  await testPlacePanelCollageMapTileOpensMaps();
+  await testOsloMobileCollapsedMapOpensMapsAndKeepsExpand();
+  await testOsloMobileExpandedMapGetsNativeInteractionBack();
+  await testOsloMobileExpandIconSurvivesRepeatedCycles();
+  await testMobileLocalMapGetsLinkAndKeepsExpand();
+  await testLiveLocalMapsOpenMapsAndKeepExpand();
+  await testCollapsedMapGestureDoesNotReachRegion();
+  await testExpandedMapGetsNativeInteractionBack();
+  await testMapStackingStaysInsideMap();
+  await testLinkedExpandableMapIsLeftAlone();
+  await testFooterTermsRegionGetsNoMapLink();
+  await testFooterInjectedIntoRealPageGetsNoMapLink();
+  await testCarouselRegionGetsNoMapLink();
+  await testStaleMapOverlayIsRemovedWhenRegionStopsQualifying();
+  await testPollSwallowsThrowingQuerySelector();
+  await testAdoptedLuMapIsNotRewrittenOnIdlePoll();
+  await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

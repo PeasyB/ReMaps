@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2027-01-01
+
+- Maps in Google Search open Google Maps again.
+- Expandable maps can still be opened, panned, and zoomed.
+- The map no longer covers search suggestions.
+- Place photos stay as Google shows them, and the map beside them opens Google Maps.
+
 ## 1.0.2 — 2026-12-31
 
 - Puts the Maps tab back in its usual place, right after All, even when Google shows AI Mode first.
