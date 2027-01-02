@@ -1226,8 +1226,6 @@ function runMapSync() {
   mapUpdating = true;
   try {
     syncMaps();
-  } catch (error) {
-    // An unexpected DOM shape must not throw out of the observer or the poll.
   } finally {
     mapUpdating = false;
   }
@@ -1266,60 +1264,59 @@ function onDomChanged() {
 }
 
 function syncTabFromDom() {
+  const own = document.getElementById(TAB_ID);
+  if (location.pathname !== '/search') {
+    if (own) own.remove();
+    return;
+  }
 
-    const own = document.getElementById(TAB_ID);
-    if (location.pathname !== '/search') {
-      if (own) own.remove();
-      return;
-    }
-
-    if (own && isStableTabPlacement(own)) {
-      const placed = own.parentElement;
-      const nav = placed.closest('nav, [role="navigation"]') || placed;
-      if (documentObserver || scopedNav !== nav) watchRow(nav);
-
-      const query = currentQuery();
-      if (!query) {
-        own.remove();
-        return;
-      }
-      if (listHasOtherMaps(placed)) {
-        own.remove();
-        return;
-      }
-      syncLink(own, query);
-      placeTab(placed, own);
-      return;
-    }
-
-    const list = findTabList();
-    if (!list) {
-      if (!documentObserver) watchDocument();
-      return;
-    }
-
-    const nav = list.closest('nav, [role="navigation"]') || list;
+  if (own && isStableTabPlacement(own)) {
+    const placed = own.parentElement;
+    const nav = placed.closest('nav, [role="navigation"]') || placed;
     if (documentObserver || scopedNav !== nav) watchRow(nav);
 
     const query = currentQuery();
     if (!query) {
-      if (own) own.remove();
+      own.remove();
       return;
     }
-
-    if (listHasOtherMaps(list)) {
-      if (own) own.remove();
+    if (listHasOtherMaps(placed)) {
+      own.remove();
       return;
     }
+    syncLink(own, query);
+    placeTab(placed, own);
+    return;
+  }
 
-    if (own && list.contains(own)) {
-      syncLink(own, query);
-      placeTab(list, own);
-      return;
-    }
+  const list = findTabList();
+  if (!list) {
+    if (!documentObserver) watchDocument();
+    return;
+  }
 
+  const nav = list.closest('nav, [role="navigation"]') || list;
+  if (documentObserver || scopedNav !== nav) watchRow(nav);
+
+  const query = currentQuery();
+  if (!query) {
     if (own) own.remove();
-    insertTab(list, query);
+    return;
+  }
+
+  if (listHasOtherMaps(list)) {
+    if (own) own.remove();
+    return;
+  }
+
+  if (own && list.contains(own)) {
+    syncLink(own, query);
+    placeTab(list, own);
+    return;
+  }
+
+  if (own) own.remove();
+  insertTab(list, query);
 }
 
 function currentHref() {
