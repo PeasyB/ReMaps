@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ReMaps",
   "version": "1.1.0",
-  "description": "Restores the Maps tab on Google Search results. Not made by Google.",
+  "description": "Restores the Maps tab and clickable maps on Google Search in the EU. Open source, collects no data. Not made by Google.",
   "homepage_url": "https://github.com/PeasyB/ReMaps",
   "icons": {
     "16": "icons/icon-16.png",
