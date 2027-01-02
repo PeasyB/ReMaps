@@ -1819,6 +1819,80 @@ async function testStaleMapOverlayIsRemovedWhenRegionStopsQualifying() {
   }
 }
 
+async function testFooterInjectedIntoRealPageGetsNoMapLink() {
+  const { window } = openPage(
+    loadFixture('desktop-google-be-all.html'),
+    'https://www.google.be/search?q=Brussels&hl=en',
+  );
+  const { document } = window;
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div id="injected-footer" role="region" aria-label="Footer" style="pointer-events:none">'
+      + '<a href="https://www.google.com/intl/en/help/terms_maps/">Terms</a>'
+      + '<a href="https://www.google.be/preferences">Settings</a>'
+      + '</div>',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const footer = document.getElementById('injected-footer');
+  assert(
+    footer && !footer.querySelector('a.maps-button-map-link'),
+    'a disabled footer injected into the Belgian results page gets no map overlay',
+  );
+}
+
+async function testCarouselRegionGetsNoMapLink() {
+  const html = `<!DOCTYPE html><html lang="en"><body>
+    <div role="region" aria-label="Carousel" style="pointer-events:none">
+      <div style="transform:translateX(0px)">Slide</div>
+      <a href="https://www.google.com/intl/en/help/terms_maps/">Terms</a>
+      <a href="https://www.google.com/preferences">Settings</a>
+    </div>
+  </body></html>`;
+  const { window } = openPage(html, 'https://www.google.com/search?q=Brussels&hl=en');
+  assert(
+    mapLinks(window.document).length === 0,
+    'a carousel region with a transformed slide, Terms, and Settings gets no map overlay',
+  );
+}
+
+async function testPollSwallowsThrowingQuerySelector() {
+  const { window } = openPage(
+    loadFixture('desktop-map-oslo.html'),
+    'https://www.google.no/search?q=Oslo&hl=nb',
+  );
+  const original = window.Element.prototype.querySelector;
+  let escaped = false;
+  const onError = () => {
+    escaped = true;
+  };
+  window.addEventListener('error', onError);
+  window.Element.prototype.querySelector = function throwingQuerySelector() {
+    throw new Error('querySelector failed');
+  };
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  window.Element.prototype.querySelector = original;
+  window.removeEventListener('error', onError);
+  assert(!escaped, 'a throwing querySelector during the poll does not escape');
+}
+
+async function testAdoptedLuMapIsNotRewrittenOnIdlePoll() {
+  const { window } = openPage(
+    loadFixture('desktop-lu-map-pizza.html'),
+    'https://www.google.com/search?q=pizza+%C3%A5lg%C3%A5rd&hl=no',
+  );
+  const { document } = window;
+  const anchor = document.querySelector('[id="lu_map"]').closest('a');
+  assert(anchor && anchor.getAttribute('data-maps-button-adopted') === '1', 'idle-poll setup adopted the lu_map anchor');
+  let writes = 0;
+  const observer = new window.MutationObserver((records) => {
+    writes += records.length;
+  });
+  observer.observe(anchor, { attributes: true, attributeFilter: ['class', 'data-maps-button-adopted', 'href', 'aria-label'] });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  observer.disconnect();
+  assert(writes === 0, 'an idle poll does not rewrite the adopted lu_map anchor');
+}
+
 async function testLateMapInsertGetsALink() {
   const { window } = openPage(
     loadFixture('desktop-google-de.html'),
@@ -1972,7 +2046,11 @@ async function main() {
   await testMapStackingStaysInsideMap();
   await testLinkedExpandableMapIsLeftAlone();
   await testFooterTermsRegionGetsNoMapLink();
+  await testFooterInjectedIntoRealPageGetsNoMapLink();
+  await testCarouselRegionGetsNoMapLink();
   await testStaleMapOverlayIsRemovedWhenRegionStopsQualifying();
+  await testPollSwallowsThrowingQuerySelector();
+  await testAdoptedLuMapIsNotRewrittenOnIdlePoll();
   await testLateMapInsertGetsALink();
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

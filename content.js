@@ -646,7 +646,7 @@ function restoreStyles() {
 function regionHasMapEvidence(region) {
   // A Terms link alone is not a map. Footers can carry that link beside Settings.
   if (!region || !region.querySelector) return false;
-  if (region.querySelector('img, canvas, [data-map-tile], [style*="transform"]')) return true;
+  if (region.querySelector('img, canvas, [data-map-tile]')) return true;
   if (mapHasExpandControl(region) || collapsedPreviewButton(region)) return true;
   // Trimmed fixtures and a late disabled insert can be a Terms-only region.
   // A disabled footer that also links elsewhere is still not a map.
@@ -777,11 +777,23 @@ function mapIsExpanded(region) {
   return false;
 }
 
+function isPageRoot(node) {
+  return !node || node === document.body || node === document.documentElement;
+}
+
 function mapHasExpandControl(region) {
   // Live EU local and address maps are not always pointer-events:none.
   // Google leaves the map clickable and turns the click into expand.
   // aria-expanded marks that expand control without using a class name.
-  const scopes = [region, region.parentElement, region.parentElement && region.parentElement.parentElement];
+  // Search the region and the nearest map container only. A footer that is a
+  // direct child of body must not treat the whole page as map evidence.
+  const scopes = [region];
+  const parent = region.parentElement;
+  if (!isPageRoot(parent)) {
+    scopes.push(parent);
+    const grandparent = parent.parentElement;
+    if (!isPageRoot(grandparent)) scopes.push(grandparent);
+  }
   for (const scope of scopes) {
     if (scope && scope.querySelector && scope.querySelector('[role="button"][aria-expanded]')) {
       return true;
@@ -815,7 +827,7 @@ function collapsedPreviewButton(region) {
   // the nearby button that holds the map image. After the first expand, Google
   // may add aria-expanded, and the same button is still the preview.
   let ancestor = region.parentElement;
-  for (let depth = 0; depth < 5 && ancestor; depth += 1) {
+  for (let depth = 0; depth < 2 && ancestor && !isPageRoot(ancestor); depth += 1) {
     for (const button of ancestor.querySelectorAll('[role="button"]')) {
       if (button === region || region.contains(button) || button.contains(region)) continue;
       if (button.getAttribute('aria-expanded') != null) return button;
@@ -979,7 +991,7 @@ function freeControl(button, link) {
 
 function adoptBlankAnchor(anchor, query) {
   // A nested overlay link inside Google's href-less anchor would be invalid HTML.
-  anchor.classList.add(MAP_LINK_CLASS);
+  if (!anchor.classList.contains(MAP_LINK_CLASS)) anchor.classList.add(MAP_LINK_CLASS);
   const href = mapsHref(query);
   const label = mapsLabel();
   if (anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
@@ -1004,8 +1016,10 @@ function collageMapAnchor(thumb) {
 
 function adoptCollageAnchor(anchor, query) {
   // Only the href changes. Google's node stays in place, with its own styles.
-  anchor.classList.add(MAP_LINK_CLASS);
-  anchor.setAttribute('data-maps-button-adopted', '1');
+  if (!anchor.classList.contains(MAP_LINK_CLASS)) anchor.classList.add(MAP_LINK_CLASS);
+  if (anchor.getAttribute('data-maps-button-adopted') !== '1') {
+    anchor.setAttribute('data-maps-button-adopted', '1');
+  }
   const href = mapsHref(query);
   const label = mapsLabel();
   if (anchor.getAttribute('href') !== href) anchor.setAttribute('href', href);
@@ -1154,7 +1168,9 @@ function syncMapsNow() {
     const blank = adoptableMapAnchor(thumb);
     if (!blank && !mapIsDisabled(thumb)) continue;
     if (blank) {
-      blank.setAttribute('data-maps-button-adopted', '1');
+      if (blank.getAttribute('data-maps-button-adopted') !== '1') {
+        blank.setAttribute('data-maps-button-adopted', '1');
+      }
       wanted.add(adoptBlankAnchor(blank, query));
     } else {
       wanted.add(ensureMapLink(thumb, query));
@@ -1172,6 +1188,15 @@ function syncMapsNow() {
 }
 
 function mapsOutOfDate() {
+  try {
+    return mapsNeedSync();
+  } catch (error) {
+    // A poll check that throws must not escape, and must not force a sync.
+    return false;
+  }
+}
+
+function mapsNeedSync() {
   // The 200 ms poll must stay cheap: compare query, href, and label only.
   const links = mapLinks();
   const query = currentQuery();
@@ -1232,6 +1257,15 @@ function onDomChanged() {
   updating = true;
   try {
     runMapSync();
+    syncTabFromDom();
+  } catch (error) {
+    // A throwing DOM read must not escape the observer or the poll.
+  } finally {
+    updating = false;
+  }
+}
+
+function syncTabFromDom() {
 
     const own = document.getElementById(TAB_ID);
     if (location.pathname !== '/search') {
@@ -1286,9 +1320,6 @@ function onDomChanged() {
 
     if (own) own.remove();
     insertTab(list, query);
-  } finally {
-    updating = false;
-  }
 }
 
 function currentHref() {
@@ -1307,14 +1338,22 @@ function tabOutOfDate() {
 }
 
 function pageOutOfDate() {
-  return tabOutOfDate() || mapsOutOfDate();
+  try {
+    return tabOutOfDate() || mapsOutOfDate();
+  } catch (error) {
+    return false;
+  }
 }
 
 function onUrlChanged() {
-  const href = currentHref();
-  if (href === lastSeenHref && !pageOutOfDate()) return;
-  onDomChanged();
-  lastSeenHref = currentHref();
+  try {
+    const href = currentHref();
+    if (href === lastSeenHref && !pageOutOfDate()) return;
+    onDomChanged();
+    lastSeenHref = currentHref();
+  } catch (error) {
+    // The poll must stay quiet if the page shape is unexpected.
+  }
 }
 
 function onPopState() {
