@@ -12,6 +12,8 @@
 
 ReMaps tucks a Maps tab back into the familiar row with All, Images, News, and the rest. Search for a café, a station, or a whole city — tap Maps, or the knowledge-panel map, and Google Maps opens for that query.
 
+ReMaps is free and open source (MIT), with no tracking or data collection and no extra permissions.
+
 This extension is not affiliated with or endorsed by Google. ReMaps was formerly called Maps button; see the [changelog](CHANGELOG.md).
 
 ## 🇪🇺 Why is the Maps button missing?
